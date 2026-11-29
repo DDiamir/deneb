@@ -1,4 +1,6 @@
-<img src="icon.png" alt="Deneb" width="96" />
+<p align="center">
+	<img src="icon.png" alt="Deneb" width="150" />
+</p>
 
 # Deneb
 
