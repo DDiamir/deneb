@@ -1,0 +1,197 @@
+export type ServerStatus =
+  | "OFFLINE"
+  | "STARTING"
+  | "ONLINE"
+  | "STOPPING"
+  | "MAINTENANCE_FTP";
+
+export interface ServerProfile {
+  id: string;
+  server_name: string;
+  primary_url: string;
+  secondary_url: string;
+  auth_token: string;
+  ftp_user: string;
+}
+
+export interface AppSettings {
+  active_server_id: string;
+  servers: ServerProfile[];
+}
+
+export interface EndpointProbeResult {
+  connected: boolean;
+  mode: "PRIMARY" | "SECONDARY" | "NONE";
+  base_url: string;
+  host: string;
+  auth_ok: boolean;
+  latency_ms: number | null;
+  total_ram_mb: number | null;
+  server_jar_present: boolean | null;
+  eula_accepted: boolean | null;
+  ftp_available: boolean | null;
+  error: string | null;
+}
+
+export interface ConsoleLine {
+  id: number;
+  timestamp: string;
+  level: string;
+  stream: string;
+  text: string;
+}
+
+export interface MetricsSnapshot {
+  timestamp: string;
+  host_cpu_percent: number;
+  host_ram_total_bytes: number;
+  host_ram_used_bytes: number;
+  java_pid: number | null;
+  java_rss_bytes: number;
+  mc_uptime_secs: number;
+  host_uptime_secs: number;
+}
+
+export interface InstalledFabricInfo {
+  jar_name: string | null;
+  mc_version: string | null;
+  loader_version: string | null;
+  launcher_version: string | null;
+  selected_java_bin: string;
+  selected_java_label: string;
+}
+
+export interface FtpInfo {
+  active: boolean;
+  port: number;
+  user: string;
+  root_dir?: string;
+  relative_dir?: string;
+}
+
+export interface StatusResponse {
+  status: ServerStatus;
+  installed_fabric: InstalledFabricInfo;
+  metrics: MetricsSnapshot;
+  online_players: string[];
+  ftp: FtpInfo;
+  memory: string;
+  total_ram_mb: number;
+  server_jar_present: boolean;
+  eula_accepted: boolean;
+  ftp_available: boolean;
+  data_dir: string;
+}
+
+export interface DaemonConfigResponse {
+  memory: string;
+  effective_memory: string;
+  total_ram_mb: number;
+  data_dir: string;
+  backups_dir: string;
+  java_17_bin: string;
+  java_21_bin: string;
+  ftp_user: string;
+}
+
+export interface UpdateDaemonConfigRequest {
+  memory: string;
+  data_dir: string;
+  backups_dir: string;
+  java_17_bin: string;
+  java_21_bin: string;
+  ftp_user: string;
+}
+
+export type WsEvent =
+  | {
+      type: "init";
+      status: ServerStatus;
+      installed_fabric: InstalledFabricInfo;
+      metrics: MetricsSnapshot;
+      online_players: string[];
+      ftp: FtpInfo;
+      memory: string;
+      total_ram_mb: number;
+      server_jar_present: boolean;
+      eula_accepted: boolean;
+      ftp_available: boolean;
+      data_dir: string;
+      console_history: ConsoleLine[];
+    }
+  | {
+      type: "console_line";
+      line: ConsoleLine;
+    }
+  | {
+      type: "status_changed";
+      status: ServerStatus;
+      installed_fabric: InstalledFabricInfo;
+      ftp: FtpInfo;
+      memory: string;
+      server_jar_present: boolean;
+      eula_accepted: boolean;
+      ftp_available: boolean;
+      data_dir: string;
+    }
+  | {
+      type: "metrics";
+      metrics: MetricsSnapshot;
+    }
+  | {
+      type: "players_updated";
+      online_players: string[];
+    }
+  | {
+      type: "pong";
+    };
+
+export interface WhitelistEntry {
+  uuid: string;
+  name: string;
+}
+
+export interface OpEntry {
+  uuid: string;
+  name: string;
+  level: number;
+  bypassesPlayerLimit: boolean;
+}
+
+export interface PlayersOverview {
+  online: string[];
+  whitelist: WhitelistEntry[];
+  ops: OpEntry[];
+}
+
+export interface PropertyEntry {
+  key: string;
+  value: string;
+}
+
+export interface ModItem {
+  filename: string;
+  display_name: string;
+  enabled: boolean;
+  size_bytes: number;
+  modified_at: string | null;
+}
+
+export interface FabricVersionItem {
+  version: string;
+  stable: boolean;
+}
+
+export interface FabricVersionsResponse {
+  installed: InstalledFabricInfo;
+  game: FabricVersionItem[];
+  loader: FabricVersionItem[];
+  installer: FabricVersionItem[];
+}
+
+export interface FabricUpdateResponse {
+  ok: boolean;
+  jar_name: string;
+  backup_path: string | null;
+  installed: InstalledFabricInfo;
+}

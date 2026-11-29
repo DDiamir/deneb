@@ -1,0 +1,536 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" type="image/png" href="/icon.png" />
+    <title>Deneb</title>
+  </head>
+  <body>
+    <div id="app">
+      <!-- Top Status & Metrics Header -->
+      <header class="topbar">
+        <div class="topbar-brand">
+          <img src="/icon.png" alt="Deneb" class="brand-logo" />
+          <div class="brand-text">
+            <div class="brand-title">Deneb</div>
+            <div class="brand-sub" id="fabric-meta-pill">Minecraft Server · Fabric</div>
+          </div>
+          <div class="server-switcher">
+            <select
+              id="server-profile-select"
+              class="input input-sm server-select"
+              aria-label="Seleccionar perfil de servidor"
+              title="Cambiar entre servidores o instancias"
+            ></select>
+            <button
+              class="btn btn-secondary btn-sm"
+              id="btn-add-server"
+              title="Añadir otro servidor o instancia de Deneb"
+            >
+              + Añadir servidor
+            </button>
+          </div>
+          <span class="status-badge status-offline" id="server-status-badge">OFFLINE</span>
+        </div>
+
+        <div class="topbar-metrics">
+          <div class="metric-chip">
+            <span class="metric-label">CPU Host</span>
+            <span class="metric-value" id="metric-cpu">--%</span>
+            <div class="metric-bar"><div class="metric-bar-fill" id="metric-cpu-bar"></div></div>
+          </div>
+          <div class="metric-chip">
+            <span class="metric-label">RAM Host</span>
+            <span class="metric-value" id="metric-host-ram">-- / --</span>
+            <div class="metric-bar"><div class="metric-bar-fill" id="metric-host-ram-bar"></div></div>
+          </div>
+          <div class="metric-chip metric-chip-accent">
+            <span class="metric-label">RAM Java (RSS)</span>
+            <span class="metric-value" id="metric-java-ram">0.00 GB</span>
+            <span class="metric-sub" id="metric-uptime">Uptime: --</span>
+          </div>
+        </div>
+
+        <div class="topbar-connection">
+          <span class="conn-badge conn-disconnected" id="conn-badge">Desconectado</span>
+          <button class="btn-icon" id="btn-reconnect" title="Reconectar ahora (Principal / Secundario)">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+              <polyline points="23 4 23 10 17 10"></polyline>
+              <polyline points="1 20 1 14 7 14"></polyline>
+              <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
+            </svg>
+          </button>
+          <button class="btn-icon" id="btn-open-settings" title="Configuración de conexión y token">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="12" cy="12" r="3"></circle>
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <!-- Server Lifecycle & Maintenance Control Strip -->
+      <section class="control-strip">
+        <div class="control-group">
+          <button class="btn btn-success" id="btn-start">
+            <span class="btn-dot"></span> Encender
+          </button>
+          <button class="btn btn-danger" id="btn-stop">
+            Apagar
+          </button>
+          <button class="btn btn-secondary" id="btn-restart">
+            Reiniciar
+          </button>
+        </div>
+
+        <div class="control-divider"></div>
+
+        <div class="control-maintenance">
+          <button class="btn btn-warning-outline" id="btn-maintenance-enable">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"></path>
+            </svg>
+            Modo Mantenimiento (FTP FileZilla)
+          </button>
+          <span class="ftp-unavailable-hint hidden" id="ftp-unavailable-hint">
+            Falta configurar <code>vsftpd</code> / <code>sudoers</code> en el servidor
+          </span>
+        </div>
+      </section>
+
+      <!-- Clean Server Onboarding Banner (No Fabric JAR installed) -->
+      <section class="onboarding-banner hidden" id="clean-server-banner">
+        <div class="onboarding-banner-text">
+          <strong>Servidor vacío detectado:</strong> todavía no hay ningún JAR de Minecraft Fabric en
+          <code id="clean-server-dir">~/deneb/server</code>.
+        </div>
+        <button class="btn btn-primary btn-sm" id="btn-goto-fabric">
+          Instalar desde Versiones Fabric
+        </button>
+      </section>
+
+      <!-- Active FTP Maintenance Banner -->
+      <section class="ftp-banner hidden" id="ftp-banner">
+        <div class="ftp-banner-info">
+          <div class="ftp-banner-title">
+            <span class="ftp-pulse"></span>
+            Modo Mantenimiento FTP Activo — Minecraft detenido y <code>vsftpd</code> escuchando
+          </div>
+          <div class="ftp-credentials">
+            <div class="ftp-field">
+              <span class="ftp-field-label">Host</span>
+              <code id="ftp-host-val">--</code>
+              <button class="btn-copy" data-copy-target="ftp-host-val" title="Copiar Host">Copiar</button>
+            </div>
+            <div class="ftp-field">
+              <span class="ftp-field-label">Puerto</span>
+              <code id="ftp-port-val">21</code>
+              <button class="btn-copy" data-copy-target="ftp-port-val" title="Copiar Puerto">Copiar</button>
+            </div>
+            <div class="ftp-field">
+              <span class="ftp-field-label">Usuario</span>
+              <code id="ftp-user-val">--</code>
+              <button class="btn-copy" data-copy-target="ftp-user-val" title="Copiar Usuario">Copiar</button>
+            </div>
+            <div class="ftp-field">
+              <span class="ftp-field-label">Carpeta instancia</span>
+              <code id="ftp-dir-val">--</code>
+              <button class="btn-copy" data-copy-target="ftp-dir-val" title="Copiar Carpeta">Copiar</button>
+            </div>
+          </div>
+        </div>
+        <button class="btn btn-success btn-lg" id="btn-maintenance-disable">
+          Cerrar FTP y Encender Minecraft
+        </button>
+      </section>
+
+      <!-- Navigation Tabs -->
+      <nav class="tabs" role="tablist">
+        <button class="tab-btn active" data-tab="console" role="tab">Consola en vivo</button>
+        <button class="tab-btn" data-tab="players" role="tab">
+          Jugadores <span class="tab-pill" id="tab-players-count">0</span>
+        </button>
+        <button class="tab-btn" data-tab="mods-props" role="tab">Mods y Configuración</button>
+        <button class="tab-btn" data-tab="fabric" role="tab">Versiones Fabric</button>
+      </nav>
+
+      <!-- Main Workspace -->
+      <main class="main-content">
+        <!-- TAB 1: CONSOLE -->
+        <section class="tab-panel active" id="panel-console">
+          <div class="console-toolbar">
+            <div class="console-toolbar-left">
+              <input
+                type="text"
+                id="console-filter"
+                class="input input-sm"
+                placeholder="Filtrar salida de consola..."
+              />
+              <label class="checkbox-label">
+                <input type="checkbox" id="console-autoscroll" checked />
+                Autoscroll
+              </label>
+            </div>
+            <div class="console-toolbar-right">
+              <span class="muted-text" id="console-line-count">0 líneas</span>
+              <button class="btn btn-ghost btn-sm" id="btn-console-clear">Limpiar vista</button>
+            </div>
+          </div>
+
+          <div class="console-output" id="console-output"></div>
+
+          <form class="console-input-bar" id="console-form">
+            <span class="console-prompt">&gt;</span>
+            <input
+              type="text"
+              id="console-input"
+              class="console-input"
+              placeholder="Escribe un comando de servidor (ej. list, say Hola, time set day) — Flechas ↑/↓ historial"
+              autocomplete="off"
+              spellcheck="false"
+            />
+            <button type="submit" class="btn btn-primary btn-sm">Enviar</button>
+          </form>
+        </section>
+
+        <!-- TAB 2: PLAYERS -->
+        <section class="tab-panel" id="panel-players">
+          <div class="panel-header">
+            <div>
+              <h2>Gestión de Jugadores</h2>
+              <p class="muted-text">Conectados en vivo, operadores (<code>ops.json</code>) y lista blanca (<code>whitelist.json</code>)</p>
+            </div>
+            <button class="btn btn-secondary btn-sm" id="btn-players-refresh">Refrescar (list)</button>
+          </div>
+
+          <div class="players-grid">
+            <div class="card">
+              <div class="card-header">
+                <h3>Jugadores Conectados</h3>
+                <span class="badge" id="online-count-badge">0 online</span>
+              </div>
+              <div id="online-players-list" class="list-container"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <h3>Whitelist (<code>whitelist.json</code>)</h3>
+                <span class="badge" id="whitelist-count-badge">0</span>
+              </div>
+              <form class="inline-form" id="whitelist-add-form">
+                <input
+                  type="text"
+                  id="whitelist-add-input"
+                  class="input input-sm"
+                  placeholder="Nombre de jugador..."
+                  maxlength="16"
+                />
+                <button type="submit" class="btn btn-primary btn-sm">Agregar</button>
+              </form>
+              <div id="whitelist-list" class="list-container"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <h3>Operadores (<code>ops.json</code>)</h3>
+                <span class="badge" id="ops-count-badge">0</span>
+              </div>
+              <form class="inline-form" id="op-add-form">
+                <input
+                  type="text"
+                  id="op-add-input"
+                  class="input input-sm"
+                  placeholder="Nombre de jugador..."
+                  maxlength="16"
+                />
+                <button type="submit" class="btn btn-secondary btn-sm">Dar OP</button>
+              </form>
+              <div id="ops-list" class="list-container"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 3: MODS & SERVER.PROPERTIES -->
+        <section class="tab-panel" id="panel-mods-props">
+          <div class="subtabs-bar">
+            <div class="subtabs">
+              <button class="subtab-btn active" data-subtab="mods">Gestor de Mods (.jar)</button>
+              <button class="subtab-btn" data-subtab="properties">server.properties</button>
+            </div>
+            <button class="btn btn-ghost btn-sm" id="btn-reload-mods-props">Recargar</button>
+          </div>
+
+          <!-- Subtab: Mods -->
+          <div class="subpanel active" id="subpanel-mods">
+            <div class="mods-toolbar">
+              <input
+                type="text"
+                id="mods-filter"
+                class="input input-sm"
+                placeholder="Buscar mod..."
+              />
+              <div class="mods-upload-area">
+                <input type="file" id="mods-file-input" accept=".jar" multiple hidden />
+                <button class="btn btn-primary btn-sm" id="btn-upload-mod">Subir mod (.jar)</button>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Mod</th>
+                    <th>Estado</th>
+                    <th>Tamaño</th>
+                    <th class="text-right">Acciones</th>
+                  </tr>
+                </thead>
+                <tbody id="mods-table-body"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Subtab: server.properties -->
+          <div class="subpanel" id="subpanel-properties">
+            <div class="props-toolbar">
+              <input
+                type="text"
+                id="props-filter"
+                class="input input-sm"
+                placeholder="Filtrar propiedad (ej. difficulty, motd, max-players)..."
+              />
+              <div class="props-actions">
+                <span class="muted-text" id="props-dirty-hint"></span>
+                <button class="btn btn-primary btn-sm" id="btn-save-properties">Guardar server.properties</button>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th style="width: 38%">Clave</th>
+                    <th>Valor</th>
+                  </tr>
+                </thead>
+                <tbody id="props-table-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 4: FABRIC VERSIONS -->
+        <section class="tab-panel" id="panel-fabric">
+          <div class="panel-header">
+            <div>
+              <h2>Actualizador de Fabric</h2>
+              <p class="muted-text">Descarga JAR autocontenido oficial desde <code>meta.fabricmc.net</code> con backup automático de <code>world/</code></p>
+            </div>
+            <button class="btn btn-secondary btn-sm" id="btn-fabric-refresh">Actualizar lista</button>
+          </div>
+
+          <div class="fabric-grid">
+            <div class="card">
+              <div class="card-header">
+                <h3>Instalación Actual en el Servidor</h3>
+              </div>
+              <dl class="info-dl">
+                <dt>Archivo JAR</dt>
+                <dd><code id="fabric-cur-jar">--</code></dd>
+                <dt>Minecraft</dt>
+                <dd id="fabric-cur-mc">--</dd>
+                <dt>Fabric Loader</dt>
+                <dd id="fabric-cur-loader">--</dd>
+                <dt>Launcher / Installer</dt>
+                <dd id="fabric-cur-launcher">--</dd>
+                <dt>Java Runtime Automático</dt>
+                <dd><span class="badge badge-accent" id="fabric-cur-java">--</span></dd>
+              </dl>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <h3>Actualizar Versión de Fabric</h3>
+              </div>
+
+              <div class="alert-box hidden" id="fabric-running-warning">
+                Debes detener el servidor (estado <strong>OFFLINE</strong>) antes de actualizar Fabric.
+              </div>
+
+              <div class="form-stack">
+                <label class="checkbox-label">
+                  <input type="checkbox" id="fabric-only-stable" checked />
+                  Mostrar solo versiones estables de Minecraft
+                </label>
+
+                <div class="form-group">
+                  <label for="fabric-mc-select">Versión de Minecraft</label>
+                  <select id="fabric-mc-select" class="input"></select>
+                </div>
+
+                <div class="form-group">
+                  <label for="fabric-loader-select">Versión de Fabric Loader</label>
+                  <select id="fabric-loader-select" class="input"></select>
+                </div>
+
+                <div class="form-group">
+                  <label for="fabric-installer-select">Versión de Fabric Installer</label>
+                  <select id="fabric-installer-select" class="input"></select>
+                </div>
+
+                <div class="java-preview" id="fabric-java-preview">
+                  Runtime Java seleccionado automáticamente: <strong>--</strong>
+                </div>
+
+                <button class="btn btn-primary" id="btn-fabric-update">
+                  Crear backup de world/ y Actualizar Fabric
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <!-- Settings Modal -->
+    <div class="modal-backdrop hidden" id="settings-modal">
+      <div class="modal modal-lg">
+        <div class="modal-header">
+          <div class="modal-title-group">
+            <img src="/icon.png" alt="Deneb" class="modal-brand-logo" />
+            <h3 id="settings-modal-title">Configuración de Conexión</h3>
+          </div>
+          <button class="btn-icon" id="btn-close-settings">&times;</button>
+        </div>
+
+        <div class="modal-tabs" id="settings-tabs-bar">
+          <button type="button" class="subtab-btn active" data-settings-tab="connection">
+            Conexión (Perfil)
+          </button>
+          <button type="button" class="subtab-btn" data-settings-tab="daemon" id="tab-settings-daemon">
+            Servidor (Daemon)
+          </button>
+        </div>
+
+        <!-- Settings Tab 1: Connection Profile -->
+        <form id="settings-form" class="form-stack settings-pane active">
+          <div class="form-group">
+            <label for="cfg-server-name">Nombre del servidor</label>
+            <input type="text" id="cfg-server-name" class="input" placeholder="Ej. Survival Principal (deneb)" />
+          </div>
+          <div class="form-group">
+            <label for="cfg-primary-url">Endpoint Principal (LAN / IP directa)</label>
+            <input
+              type="text"
+              id="cfg-primary-url"
+              class="input"
+              required
+              placeholder="192.168.1.100 o http://192.168.1.100:8766"
+            />
+            <small class="muted-text">Si escribes solo la IP o host, Deneb completará automáticamente <code>http://…:8765</code>.</small>
+          </div>
+          <div class="form-group">
+            <label for="cfg-secondary-url">Endpoint Secundario (VPN / Tailscale / Dominio — opcional)</label>
+            <input
+              type="text"
+              id="cfg-secondary-url"
+              class="input"
+              placeholder="100.64.0.10 o http://100.64.0.10:8766"
+            />
+            <small class="muted-text">Si se deja vacío, solo se usará el endpoint principal.</small>
+          </div>
+          <div class="form-group">
+            <label for="cfg-token">Token de Autenticación (<code>auth_token</code>)</label>
+            <input type="password" id="cfg-token" class="input" placeholder="Token configurado en config.toml" />
+            <small class="muted-text">Se imprime al ejecutar <code>deploy.sh</code> / <code>setup-server.sh</code> o en <code>~/.config/deneb-daemon/config*.toml</code>.</small>
+          </div>
+          <div class="form-group">
+            <label for="cfg-ftp-user">Usuario FTP (opcional)</label>
+            <input type="text" id="cfg-ftp-user" class="input" placeholder="Usa el configurado en el servidor" />
+          </div>
+
+          <div class="probe-result hidden" id="test-connection-result"></div>
+
+          <div class="modal-actions modal-actions-split">
+            <div class="modal-actions-left">
+              <button type="button" class="btn btn-secondary" id="btn-test-connection">
+                Probar conexión
+              </button>
+              <button type="button" class="btn btn-danger hidden" id="btn-delete-profile">
+                Eliminar perfil
+              </button>
+            </div>
+            <div class="modal-actions-right">
+              <button type="button" class="btn btn-ghost" id="btn-cancel-settings">Cancelar</button>
+              <button type="submit" class="btn btn-primary">Guardar y Conectar</button>
+            </div>
+          </div>
+        </form>
+
+        <!-- Settings Tab 2: Server (Daemon) Config -->
+        <form id="daemon-config-form" class="form-stack settings-pane hidden">
+          <div class="alert-box hidden" id="daemon-config-disconnected">
+            Conéctate primero con un token válido a un servidor para leer o modificar su <code>config.toml</code>.
+          </div>
+
+          <div class="java-preview" id="daemon-ram-hint">
+            RAM física del host: <strong>--</strong>
+          </div>
+
+          <div class="form-group">
+            <label for="daemon-memory">Límite de RAM JVM (<code>-Xmx</code>)</label>
+            <input type="text" id="daemon-memory" class="input" required placeholder="auto, 6G, 8G, 8192M..." />
+            <small class="muted-text">Usa <code>auto</code> para asignar automáticamente ~70 % de la RAM física del servidor (mínimo <code>2048M</code>).</small>
+          </div>
+          <div class="form-group">
+            <label for="daemon-data-dir">Directorio de datos (<code>data_dir</code>)</label>
+            <input type="text" id="daemon-data-dir" class="input" required placeholder="~/deneb/server" />
+          </div>
+          <div class="form-group">
+            <label for="daemon-backups-dir">Directorio de respaldos (<code>backups_dir</code>)</label>
+            <input type="text" id="daemon-backups-dir" class="input" required placeholder="~/deneb/backups" />
+          </div>
+          <div class="form-row-2">
+            <div class="form-group">
+              <label for="daemon-java17">Java 17 (MC &lt; 1.20.5)</label>
+              <input type="text" id="daemon-java17" class="input" required placeholder="/opt/temurin-17-jre/bin/java" />
+            </div>
+            <div class="form-group">
+              <label for="daemon-java21">Java 21 (MC &gt;= 1.20.5)</label>
+              <input type="text" id="daemon-java21" class="input" required placeholder="/opt/temurin-21-jre/bin/java" />
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="daemon-ftp-user">Usuario FTP del servidor (<code>ftp_user</code>)</label>
+            <input type="text" id="daemon-ftp-user" class="input" placeholder="usuario" />
+          </div>
+
+          <div class="modal-actions">
+            <button type="button" class="btn btn-ghost" id="btn-cancel-daemon-cfg">Cerrar</button>
+            <button type="submit" class="btn btn-primary" id="btn-save-daemon-cfg">
+              Guardar configuración del daemon
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- Confirmation Dialog Modal -->
+    <div class="modal-backdrop hidden" id="confirm-modal">
+      <div class="modal modal-sm">
+        <div class="modal-header">
+          <h3 id="confirm-title">Confirmar acción</h3>
+        </div>
+        <p class="modal-body-text" id="confirm-message"></p>
+        <div class="modal-actions">
+          <button class="btn btn-ghost" id="btn-confirm-cancel">Cancelar</button>
+          <button class="btn btn-warning" id="btn-confirm-ok">Confirmar</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Toast Container -->
+    <div class="toast-container" id="toast-container"></div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

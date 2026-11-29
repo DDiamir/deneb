@@ -1,0 +1,242 @@
+# AGENTS.md — Guía Técnica del Repositorio Deneb
+
+Referencia técnica oficial de arquitectura, estructura real de archivos, contrato de red (REST + WebSocket), reglas técnicas y comandos de **Deneb**.
+
+---
+
+## 1. Visión General y Arquitectura
+
+**Deneb** es un panel de control remoto nativo para servidores **Minecraft Java Edition (Fabric)** en Linux, **sin Docker ni RCON**, con soporte **multi-servidor** y **multi-instancia**:
+
+- **`deneb-daemon/` (Servidor Host — Rust + Linux `systemd`):**
+  - Servicio ligero en **Rust** (`tokio`, `axum`, `sysinfo`, `reqwest` con `rustls`) ejecutado como unidad `systemd` de usuario.
+  - Controla el servidor de Minecraft directamente como subproceso hijo (`nogui`) vía `stdin`, `stdout` y `stderr`, manteniendo un buffer circular de 500 líneas y apagado limpio (`save-all` → `stop`).
+  - Soporta múltiples instancias aisladas en el mismo host mediante `--config <ruta>` (o `-c <ruta>`, con fallback a `$DENEB_CONFIG`, `./config.toml` si existe y por defecto `~/.config/deneb-daemon/config.toml`).
+  - Convención automática de aislamiento en `deploy/`:
+    - **Instancia 1 (principal):** `~/deneb/server`, `~/deneb/backups`, puerto `8765`, `~/.config/deneb-daemon/config.toml`, servicio `deneb-daemon.service`.
+    - **Instancias adicionales (`--new-instance`):** `~/deneb_N/server`, `~/deneb_N/backups`, puerto `8765 + N - 1`, `~/.config/deneb-daemon/config_N.toml`, servicio `deneb-daemon-N.service`.
+  - Expande `~` al `$HOME` del usuario, crea automáticamente `data_dir`, `data_dir/mods` y `backups_dir` al arrancar, y calcula RAM dinámica al **~70 % de la RAM física** (mínimo `2048M`) cuando `memory` es `"auto"` o vacío.
+  - Detecta `vsftpd` y la regla `sudoers` (`NOPASSWD` mediante `sudo -n -l` sin efectos secundarios) exponiendo `ftp_available`; el Modo Mantenimiento detiene únicamente el subproceso Java de la instancia actual sin afectar a otras instancias en el mismo equipo.
+- **`deneb-ui/` (Cliente de Escritorio — Tauri v2 + TypeScript/Vite):**
+  - Aplicación nativa de escritorio para Linux (`com.deneb.manager`).
+  - Administra múltiples perfiles de servidor (`AppSettings { active_server_id, servers }`) en `settings.json` (`0600`, con migración automática desde configuraciones previas de un solo servidor) accesibles desde el selector superior y el botón **"+ Añadir servidor"**.
+  - Normaliza endpoints automáticamente (`http://`, `:8765`, sin `/` finales), prueba conexiones con latencia/RAM/auth y realiza ping paralelo (timeout **800 ms**) entre endpoint principal y secundario.
+  - Ofrece flujo guiado para servidores limpios (banner sin JAR con acceso directo a **Versiones Fabric**, aceptación del EULA en un clic, degradación segura de Modo Mantenimiento si `!ftp_available` y pestaña **Ajustes → Servidor (Daemon)** conectada a `/api/config`).
+
+---
+
+## 2. Estructura Real del Repositorio
+
+```text
+Deneb/
+├── .gitignore
+├── AGENTS.md
+├── README.md
+├── icon.png
+├── deneb-daemon/
+│   ├── Cargo.lock
+│   ├── Cargo.toml
+│   ├── config.example.toml
+│   └── src/
+│       ├── api.rs
+│       ├── config.rs
+│       ├── fabric.rs
+│       ├── ftp.rs
+│       ├── main.rs
+│       ├── minecraft.rs
+│       ├── models.rs
+│       ├── mods.rs
+│       ├── monitor.rs
+│       ├── players.rs
+│       └── properties.rs
+├── deneb-ui/
+│   ├── index.html
+│   ├── package-lock.json
+│   ├── package.json
+│   ├── tsconfig.json
+│   ├── vite.config.ts
+│   ├── public/
+│   │   └── icon.png
+│   ├── src/
+│   │   ├── api.ts
+│   │   ├── main.ts
+│   │   ├── styles.css
+│   │   └── types.ts
+│   └── src-tauri/
+│       ├── Cargo.lock
+│       ├── Cargo.toml
+│       ├── build.rs
+│       ├── tauri.conf.json
+│       ├── capabilities/
+│       │   └── default.json
+│       ├── icons/
+│       │   ├── 32x32.png
+│       │   ├── 128x128.png
+│       │   ├── 128x128@2x.png
+│       │   ├── icon.icns
+│       │   ├── icon.ico
+│       │   └── icon.png
+│       └── src/
+│           ├── lib.rs
+│           └── main.rs
+└── deploy/
+    ├── deneb-daemon.service
+    ├── deploy.sh
+    └── setup-server.sh
+```
+
+> **Nota sobre directorios generados localmente:** `**/target/`, `**/node_modules/`, `**/dist/` y `deneb-ui/src-tauri/gen/` son artefactos locales generados automáticamente al instalar dependencias o compilar (`cargo`, `npm`, `tauri`). Están excluidos explícitamente en `.gitignore`, no se versionan en Git y pueden eliminarse (`cargo clean`) y regenerarse en cualquier momento.
+
+### Responsabilidad de cada archivo
+
+#### Raíz
+- `icon.png`: Logotipo maestro de Deneb (`1254×1254`) usado en `README.md`, `deneb-ui/public/icon.png` y la generación de iconos nativos.
+- `README.md`: Documentación de usuario final (arquitectura, requisitos Temurin 17/21 y `vsftpd`, instalación paso a paso, multi-instancia y solución de problemas).
+- `AGENTS.md`: Esta guía técnica de referencia.
+- `.gitignore`: Excluye `**/target/`, `**/node_modules/`, `**/dist/`, `deneb-ui/src-tauri/gen/`, `**/config.toml`, `**/config_*.toml`, `.env*`, `**/*.rs.bk`, `*.log` y `.DS_Store`.
+
+#### `deneb-daemon/`
+- `Cargo.toml` / `Cargo.lock`: Manifiesto y dependencias fijadas del daemon Rust.
+- `config.example.toml`: Plantilla genérica con `data_dir = "~/deneb/server"`, `backups_dir = "~/deneb/backups"`, `/opt/temurin-{17,21}-jre/bin/java` y `memory = "auto"`.
+- `src/main.rs`: Punto de entrada; parsea `--config` / `-c`, carga o genera la configuración, crea directorios iniciales, lanza el monitor cada 2 s, levanta Axum y gestiona apagado limpio (`Ctrl+C` / `SIGTERM`).
+- `src/config.rs`: Esquema `AppConfig`, expansión de `~` (`expand_tilde`, `relative_to_home`), cálculo dinámico de RAM al ~70 % (`calculate_auto_memory_mb`, `resolve_effective_memory`, `validate_memory_setting`), escritura atómica (`0600`) y comparación de token en tiempo constante (`verify_token`).
+- `src/models.rs`: Modelos serializables REST y WebSocket (`ServerStatus`, `ConsoleLine`, `MetricsSnapshot`, `InstalledFabricInfo`, `FtpInfo`, `StatusResponse`, `DaemonConfigResponse`, `UpdateDaemonConfigRequest`, `WsEvent`).
+- `src/api.rs`: Router Axum, middleware `X-Auth-Token`, handlers REST `/api/*` (incluidos `/api/health`, `/api/status`, `/api/config` y `/api/eula/accept`) y WebSocket `/ws`.
+- `src/minecraft.rs`: `ServerManager` (`RwLock<AppConfig>`, `RwLock<RuntimeState>`, `RwLock<bool>` para `ftp_available`); detección del JAR Fabric, selección y validación en disco de Temurin 17/21, lanzamiento de Java (`-Xms2G -Xmx<límite>` sin `-XX:+AlwaysPreTouch`), buffer circular de 500 líneas, parseo de logs/jugadores, `save-all` → `stop`, gestión de `eula.txt`, actualización de `config.toml` y Modo Mantenimiento FTP aislado por instancia.
+- `src/ftp.rs`: `check_ftp_available` (verifica unidad/binario de `vsftpd` y permisos `sudo -n -l` sin efectos secundarios), `start_ftp` y `stop_ftp`.
+- `src/monitor.rs`: Tarea `tokio` cada 2 s con `sysinfo` que recopila CPU % del host, RAM total/usada del host, RAM RSS del PID Java y uptime.
+- `src/players.rs`: Lectura de `whitelist.json` y `ops.json`, validación estricta de nombres de jugador y ejecución de `kick`, `whitelist add/remove` y `op/deop`.
+- `src/properties.rs`: Lectura (devolviendo `[]` si el archivo aún no existe) y escritura atómica de `server.properties` preservando comentarios, líneas en blanco y orden original.
+- `src/mods.rs`: Listado, activación/desactivación (`.jar` ↔ `.jar.disabled`), subida multipart (validando cabecera `PK`) y eliminación de mods en `mods/` con protección contra path traversal.
+- `src/fabric.rs`: Consulta a `meta.fabricmc.net/v2/versions/{game,loader,installer}`, respaldo comprimido `.tar.gz` de `world/` en `backups_dir`, descarga del JAR autocontenido y reemplazo seguro (solo en estado `OFFLINE`).
+
+#### `deneb-ui/`
+- `package.json` / `package-lock.json` / `tsconfig.json` / `vite.config.ts`: Configuración y scripts de Vite, TypeScript y Tauri CLI.
+- `public/icon.png`: Logotipo servido como favicon y en la cabecera/modal de la interfaz.
+- `index.html`: Maquetación de la app (barra superior con logo, selector multi-servidor, botón `+ Añadir servidor`, métricas, controles con aviso de `vsftpd`, banner de servidor vacío, banner FTP dinámico, 4 pestañas y modal de ajustes con **Conexión (Perfil)** y **Servidor (Daemon)**).
+- `src/types.ts`: Interfaces TypeScript espejo de los modelos JSON del daemon y de Tauri (`ServerProfile`, `AppSettings`, `EndpointProbeResult`, `StatusResponse`, `DaemonConfigResponse`, `WsEvent`, etc.).
+- `src/api.ts`: `normalizeEndpointUrl`, carga/guardado y migración v1→v2 de `AppSettings`, `detectBestEndpoint` y `DaemonClient` para todos los endpoints REST.
+- `src/main.ts`: Estado global multi-servidor, selector de perfiles, prueba de conexión (latencia/RAM/auth), flujo guiado (sin JAR, EULA en un clic, `ftp_available`), WebSocket con reconexión, consola, jugadores, mods, propiedades, actualizador Fabric y editor de configuración del daemon.
+- `src/styles.css`: Tema oscuro minimalista (clases `.conn-primary` / `.conn-secondary`) con estilos explícitos de `<select>`/`<option>` para WebKitGTK en Linux.
+- `src-tauri/Cargo.toml` / `Cargo.lock` / `build.rs` / `capabilities/default.json` / `tauri.conf.json`: Configuración del contenedor nativo Tauri v2 (`com.deneb.manager`, ventana `Deneb` e iconos de escritorio).
+- `src-tauri/src/lib.rs`: Comandos Tauri `get_settings` (con migración automática legacy), `save_settings` (`0600`) y `detect_best_endpoint` (normalización + ping paralelo 800 ms devolviendo capacidades y RAM del host).
+- `src-tauri/src/main.rs`: Punto de entrada del binario nativo que delega en `deneb_ui_lib::run()`.
+
+#### `deploy/`
+- `deneb-daemon.service`: Plantilla de referencia de unidad `systemd` de usuario (`ExecStart=%h/deneb-daemon/deneb-daemon --config %h/.config/deneb-daemon/config.toml`).
+- `setup-server.sh`: Instalador local directamente en el PC Servidor; compila release, reemplaza el binario atómicamente, soporta `--new-instance` (`deneb_2` :8766, `deneb_3` :8767…), crea `config*.toml` (`0600`) con `auth_token` y RAM al ~70 %, habilita `linger`, arranca la unidad dedicada, valida `/api/health` e imprime URL y `auth_token`.
+- `deploy.sh`: Despliegue remoto SSH/SCP desde el PC Cliente; admite `<usuario@host>` o `TARGET`, `[--remote-build | --binary]` y `[--new-instance]` sin interrumpir instancias previas.
+
+---
+
+## 3. Contrato de Red (REST + WebSocket)
+
+### Autenticación
+- **HTTP REST:** Todos los endpoints bajo `/api/*` (salvo `/api/health`) exigen el header `X-Auth-Token: <auth_token>`; si falta o no coincide, devuelven `401 Unauthorized`.
+- **`GET /api/health`:** Público para descubrimiento rápido; devuelve `ok`, `service`, `version`, `auth_ok`, `status`, `total_ram_mb`, `server_jar_present`, `eula_accepted`, `ftp_available` (y añade `data_dir` cuando `auth_ok` es `true`).
+- **WebSocket (`/ws`):** Requiere `?token=<auth_token>` (o header `X-Auth-Token`).
+
+### Endpoints REST (`deneb-daemon/src/api.rs`)
+
+| Método | Ruta | Propósito / Payload |
+| --- | --- | --- |
+| `GET` | `/api/health` | Health check rápido (ping principal/secundario), validación de token (`auth_ok`), RAM total y capacidades. |
+| `GET` | `/api/status` | Estado completo (`status`, `installed_fabric`, `metrics`, `online_players`, `ftp`, `memory`, `total_ram_mb`, `server_jar_present`, `eula_accepted`, `ftp_available`, `data_dir`). |
+| `GET` | `/api/config` | Lee configuración editable (`memory`, `effective_memory`, `total_ram_mb`, `data_dir`, `backups_dir`, `java_17_bin`, `java_21_bin`, `ftp_user`) sin exponer `auth_token`. |
+| `PUT` | `/api/config` | Valida y persiste atómicamente (`0600`) los campos anteriores en el `config*.toml` activo sin tocar `auth_token` ni el puerto. |
+| `POST` | `/api/eula/accept` | Escribe `eula=true` en `data_dir/eula.txt` y emite actualización de estado. |
+| `POST` | `/api/server/start` | Detecta JAR, valida existencia del JRE adecuado y lanza Minecraft Fabric (`nogui`). |
+| `POST` | `/api/server/stop` | Apagado limpio (`save-all` → `stop` con timeout). |
+| `POST` | `/api/server/restart` | Detiene limpiamente y vuelve a arrancar Minecraft. |
+| `POST` | `/api/server/command` | Envía comando a `stdin` de Java. Body: `{"command": "..."}`. |
+| `POST` | `/api/maintenance/enable` | Comprueba `ftp_available`, detiene únicamente el Java de esta instancia e inicia `vsftpd` (`sudo -n systemctl start`) → `MAINTENANCE_FTP`. |
+| `POST` | `/api/maintenance/disable` | Detiene `vsftpd` (`sudo -n systemctl stop`) y arranca Minecraft automáticamente si hay JAR y EULA aceptado. |
+| `GET` | `/api/players` | Devuelve `{online, whitelist, ops}`. |
+| `POST` | `/api/players/refresh` | Envía `list` a Minecraft (si está encendido) y devuelve `{online, whitelist, ops}`. |
+| `POST` | `/api/players/kick` | Expulsa un jugador. Body: `{"player": "...", "reason": "...?"}`. |
+| `POST` | `/api/players/whitelist` | Gestiona whitelist. Body: `{"action": "add"\|"remove", "player": "..."}`. |
+| `POST` | `/api/players/op` | Gestiona operadores. Body: `{"action": "op"\|"deop", "player": "..."}`. |
+| `GET` | `/api/properties` | Lee `server.properties` (devuelve `entries: []` si no existe). |
+| `PUT` | `/api/properties` | Guarda `server.properties` preservando comentarios. Body: `{"entries": [...]}`. |
+| `GET` | `/api/mods` | Lista `.jar` y `.jar.disabled` en `mods/` → `{"mods": [...]}`. |
+| `POST` | `/api/mods/toggle` | Renombra `.jar` ↔ `.jar.disabled`. Body: `{"filename": "..."}`. |
+| `POST` | `/api/mods/upload` | Sube uno o más `.jar` vía `multipart/form-data` (límite 256 MB). |
+| `DELETE` | `/api/mods/{filename}` | Elimina un mod `.jar` o `.jar.disabled`. |
+| `GET` | `/api/fabric/versions` | Consulta `meta.fabricmc.net` y devuelve `{installed, game, loader, installer}`. |
+| `POST` | `/api/fabric/update` | Requiere `OFFLINE`; respalda `world/` en `.tar.gz` (si existe) y descarga/reemplaza el JAR Fabric. Body: `{"mc_version", "loader_version", "installer_version?"}`. |
+
+### Protocolo WebSocket (`/ws?token=...`)
+- **Estados (`ServerStatus`):** `"OFFLINE"` | `"STARTING"` | `"ONLINE"` | `"STOPPING"` | `"MAINTENANCE_FTP"`.
+- **Eventos Servidor → Cliente (`WsEvent`, campo `"type"`):**
+  - `init`: estado inicial completo (`status`, `installed_fabric`, `metrics`, `online_players`, `ftp`, `memory`, `total_ram_mb`, `server_jar_present`, `eula_accepted`, `ftp_available`, `data_dir`, `console_history` de hasta 500 líneas).
+  - `console_line`: `{ "type": "console_line", "line": { "id", "timestamp", "level", "stream", "text" } }`
+  - `status_changed`: `{ "type": "status_changed", "status", "installed_fabric", "ftp", "memory", "server_jar_present", "eula_accepted", "ftp_available", "data_dir" }`
+  - `metrics` *(cada 2 s)*: `{ "type": "metrics", "metrics": { "timestamp", "host_cpu_percent", "host_ram_total_bytes", "host_ram_used_bytes", "java_pid", "java_rss_bytes", "mc_uptime_secs", "host_uptime_secs" } }`
+  - `players_updated`: `{ "type": "players_updated", "online_players": ["..."] }`
+  - `pong`: `{ "type": "pong" }`
+- **Mensajes Cliente → Servidor (`WsClientMsg`):**
+  - `{ "type": "command", "command": "..." }`
+  - `{ "type": "ping" }`
+
+---
+
+## 4. Reglas Técnicas Inquebrantables
+
+1. **Sin Docker ni RCON:** Minecraft Fabric corre siempre como subproceso hijo directo (`tokio::process::Command` con `nogui`) controlado vía `stdin`/`stdout`/`stderr`, con apagado limpio (`save-all` → `stop`) y buffer circular de 500 líneas.
+2. **Multi-instancia, Rutas y RAM Dinámica:**
+   - Soportar `--config <ruta>` para ejecutar instancias aisladas (`~/deneb/{server,backups}` en `:8765`, `~/deneb_2/{server,backups}` en `:8766`, etc.).
+   - Expandir `~` al `$HOME` real y crear directorios automáticamente al iniciar.
+   - Si `memory` es `"auto"` o vacío, calcular ~70 % de la RAM física (mínimo `2048M`) y lanzar Java con `-Xms2G -Xmx<límite>` **sin `-XX:+AlwaysPreTouch`**.
+3. **Selección y Validación de Java 17 / 21:**
+   - MC `< 1.20.5` → `minecraft.java_17_bin` (por defecto `/opt/temurin-17-jre/bin/java`).
+   - MC `>= 1.20.5` → `minecraft.java_21_bin` (por defecto `/opt/temurin-21-jre/bin/java`).
+   - Validar existencia del binario en disco antes de arrancar y devolver un error claro indicando qué versión de Eclipse Temurin falta.
+4. **Compatibilidad WebKitGTK en Linux (`deneb-ui`):**
+   - Mantener `color-scheme: dark;` en `:root` y `html`.
+   - Mantener en todos los `<select>` (incluido el selector de perfiles): `appearance: none; -webkit-appearance: none;`, fondo oscuro sólido (`#0f172a`), borde `#334155`, texto `#f1f5f9`, flecha SVG vía `background-image` (sin shorthand `background:`) y `select option, select optgroup { background-color: #0f172a; color: #f1f5f9; }`.
+5. **Privacidad y Seguridad (Prohibido Datos Personales en Git):**
+   - Nunca incluir IPs privadas reales, hostnames personales, usuarios reales, rutas `/home/<usuario-real>/...`, tokens reales (`auth_token`) ni claves en archivos rastreados por Git.
+   - `GET/PUT /api/config` nunca debe exponer ni sobrescribir `auth_token`.
+   - Mantener validación contra path traversal en `mods.rs`, validación estricta de nombres/versiones y `sudo -n` restringido exclusivamente a `start`/`stop` del servicio FTP.
+
+---
+
+## 5. Comandos de Compilación, Verificación y Despliegue
+
+### `deneb-daemon` (Rust)
+```bash
+# Verificación rápida y pruebas unitarias
+cargo check --manifest-path deneb-daemon/Cargo.toml
+cargo test --manifest-path deneb-daemon/Cargo.toml
+
+# Compilación de producción y limpieza de cachés locales
+cargo build --release --manifest-path deneb-daemon/Cargo.toml
+cargo clean --manifest-path deneb-daemon/Cargo.toml
+```
+
+### `deneb-ui` (Tauri v2 + Vite/TypeScript)
+```bash
+# Compilar frontend (TypeScript + Vite)
+npm run build --prefix deneb-ui
+
+# Verificar backend Rust de Tauri
+cargo check --manifest-path deneb-ui/src-tauri/Cargo.toml
+
+# Ejecutar en desarrollo o compilar paquete nativo de producción
+cd deneb-ui && npm run tauri dev
+cd deneb-ui && npm run tauri build
+```
+
+### Despliegue en Servidor Linux (`systemd` de usuario)
+```bash
+# Despliegue remoto SSH/SCP desde el PC Cliente
+./deploy/deploy.sh usuario@192.168.1.100
+./deploy/deploy.sh usuario@192.168.1.100 --new-instance
+./deploy/deploy.sh usuario@192.168.1.100 --remote-build
+./deploy/deploy.sh usuario@192.168.1.100 --binary
+TARGET=usuario@mc.example.com ./deploy/deploy.sh
+
+# Instalación local directamente en el PC Servidor
+./deploy/setup-server.sh
+./deploy/setup-server.sh --new-instance
+```

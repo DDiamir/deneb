@@ -1,0 +1,128 @@
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ServerStatus {
+    Offline,
+    Starting,
+    Online,
+    Stopping,
+    MaintenanceFtp,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ConsoleLine {
+    pub id: u64,
+    pub timestamp: DateTime<Utc>,
+    pub level: String,
+    pub stream: String,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct MetricsSnapshot {
+    pub timestamp: DateTime<Utc>,
+    pub host_cpu_percent: f32,
+    pub host_ram_total_bytes: u64,
+    pub host_ram_used_bytes: u64,
+    pub java_pid: Option<u32>,
+    pub java_rss_bytes: u64,
+    pub mc_uptime_secs: u64,
+    pub host_uptime_secs: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct InstalledFabricInfo {
+    pub jar_name: Option<String>,
+    pub mc_version: Option<String>,
+    pub loader_version: Option<String>,
+    pub launcher_version: Option<String>,
+    pub selected_java_bin: String,
+    pub selected_java_label: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FtpInfo {
+    pub active: bool,
+    pub port: u16,
+    pub user: String,
+    pub root_dir: String,
+    pub relative_dir: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StatusResponse {
+    pub status: ServerStatus,
+    pub installed_fabric: InstalledFabricInfo,
+    pub metrics: MetricsSnapshot,
+    pub online_players: Vec<String>,
+    pub ftp: FtpInfo,
+    pub memory: String,
+    pub total_ram_mb: u64,
+    pub server_jar_present: bool,
+    pub eula_accepted: bool,
+    pub ftp_available: bool,
+    pub data_dir: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DaemonConfigResponse {
+    pub memory: String,
+    pub effective_memory: String,
+    pub total_ram_mb: u64,
+    pub data_dir: String,
+    pub backups_dir: String,
+    pub java_17_bin: String,
+    pub java_21_bin: String,
+    pub ftp_user: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UpdateDaemonConfigRequest {
+    pub memory: String,
+    pub data_dir: String,
+    pub backups_dir: String,
+    pub java_17_bin: String,
+    pub java_21_bin: String,
+    pub ftp_user: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum WsEvent {
+    Init {
+        status: ServerStatus,
+        installed_fabric: InstalledFabricInfo,
+        metrics: MetricsSnapshot,
+        online_players: Vec<String>,
+        ftp: FtpInfo,
+        memory: String,
+        total_ram_mb: u64,
+        server_jar_present: bool,
+        eula_accepted: bool,
+        ftp_available: bool,
+        data_dir: String,
+        console_history: Vec<ConsoleLine>,
+    },
+    ConsoleLine {
+        line: ConsoleLine,
+    },
+    StatusChanged {
+        status: ServerStatus,
+        installed_fabric: InstalledFabricInfo,
+        ftp: FtpInfo,
+        memory: String,
+        server_jar_present: bool,
+        eula_accepted: bool,
+        ftp_available: bool,
+        data_dir: String,
+    },
+    Metrics {
+        metrics: MetricsSnapshot,
+    },
+    PlayersUpdated {
+        online_players: Vec<String>,
+    },
+    Pong,
+}

@@ -1,0 +1,18 @@
+[Unit]
+Description=Deneb Minecraft Fabric Remote Management Daemon
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/deneb-daemon
+Environment=DENEB_CONFIG=%h/.config/deneb-daemon/config.toml
+Environment=RUST_LOG=deneb_daemon=info,tower_http=warn
+ExecStart=%h/deneb-daemon/deneb-daemon --config %h/.config/deneb-daemon/config.toml
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=60
+KillMode=mixed
+
+[Install]
+WantedBy=default.target

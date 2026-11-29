@@ -1,0 +1,501 @@
+use crate::config::{host_total_ram_mb, relative_to_home, verify_token};
+use crate::fabric::{self, FabricUpdateRequest};
+use crate::minecraft::{detect_fabric_jar, is_eula_accepted, ServerManager};
+use crate::models::{ServerStatus, UpdateDaemonConfigRequest, WsEvent};
+use crate::mods;
+use crate::players;
+use crate::properties::{self, PropertyEntry};
+use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
+use axum::extract::{DefaultBodyLimit, Multipart, Path as AxumPath, Query, Request, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::middleware::{self, Next};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{delete, get, post};
+use axum::{Json, Router};
+use futures_util::{SinkExt, StreamExt};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use std::sync::Arc;
+use tower_http::cors::{Any, CorsLayer};
+use tracing::{debug, warn};
+
+pub type AppState = Arc<ServerManager>;
+
+pub fn build_router(state: AppState) -> Router {
+    let protected_api = Router::new()
+        .route("/status", get(get_status))
+        .route("/config", get(get_config).put(put_config))
+        .route("/eula/accept", post(accept_eula))
+        .route("/server/start", post(start_server))
+        .route("/server/stop", post(stop_server))
+        .route("/server/restart", post(restart_server))
+        .route("/server/command", post(send_command))
+        .route("/maintenance/enable", post(enable_maintenance))
+        .route("/maintenance/disable", post(disable_maintenance))
+        .route("/players", get(get_players))
+        .route("/players/refresh", post(refresh_players))
+        .route("/players/kick", post(kick_player))
+        .route("/players/whitelist", post(manage_whitelist))
+        .route("/players/op", post(manage_op))
+        .route("/properties", get(get_properties).put(put_properties))
+        .route("/mods", get(list_mods))
+        .route("/mods/toggle", post(toggle_mod))
+        .route(
+            "/mods/upload",
+            post(upload_mods).layer(DefaultBodyLimit::max(256 * 1024 * 1024)),
+        )
+        .route("/mods/{filename}", delete(delete_mod))
+        .route("/fabric/versions", get(get_fabric_versions))
+        .route("/fabric/update", post(update_fabric))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            require_auth_middleware,
+        ));
+
+    let cors = CorsLayer::new()
+        .allow_origin(Any)
+        .allow_methods(Any)
+        .allow_headers(Any);
+
+    Router::new()
+        .route("/api/health", get(health_check))
+        .route("/ws", get(ws_handler))
+        .nest("/api", protected_api)
+        .layer(cors)
+        .with_state(state)
+}
+
+async fn require_auth_middleware(
+    State(state): State<AppState>,
+    req: Request,
+    next: Next,
+) -> Response {
+    let provided = req
+        .headers()
+        .get("X-Auth-Token")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+
+    let expected = state.auth_token().await;
+    if !verify_token(&expected, provided) {
+        return (
+            StatusCode::UNAUTHORIZED,
+            Json(json!({ "error": "Token de autenticación inválido o ausente" })),
+        )
+            .into_response();
+    }
+
+    next.run(req).await
+}
+
+fn api_error(status: StatusCode, err: impl std::fmt::Display) -> Response {
+    (status, Json(json!({ "error": err.to_string() }))).into_response()
+}
+
+async fn health_check(State(state): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
+    let provided = headers
+        .get("X-Auth-Token")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    let cfg = state.get_config().await;
+    let auth_ok = !provided.is_empty() && verify_token(&cfg.server.auth_token, provided);
+    let status = state.runtime.read().await.status;
+    let installed = detect_fabric_jar(&cfg.minecraft);
+    let server_jar_present = installed.jar_name.is_some();
+    let eula_accepted = is_eula_accepted(&cfg.minecraft.data_dir);
+    let ftp_available = *state.ftp_available.read().await;
+    let total_ram_mb = host_total_ram_mb();
+
+    let mut payload = json!({
+        "ok": true,
+        "service": "deneb-daemon",
+        "version": env!("CARGO_PKG_VERSION"),
+        "auth_ok": auth_ok,
+        "status": status,
+        "total_ram_mb": total_ram_mb,
+        "server_jar_present": server_jar_present,
+        "eula_accepted": eula_accepted,
+        "ftp_available": ftp_available,
+    });
+
+    if auth_ok {
+        payload["data_dir"] = json!(cfg.minecraft.data_dir.display().to_string());
+    }
+
+    Json(payload)
+}
+
+async fn get_status(State(state): State<AppState>) -> impl IntoResponse {
+    Json(state.get_status_response().await)
+}
+
+async fn get_config(State(state): State<AppState>) -> impl IntoResponse {
+    Json(state.get_daemon_config().await)
+}
+
+async fn put_config(
+    State(state): State<AppState>,
+    Json(body): Json<UpdateDaemonConfigRequest>,
+) -> Response {
+    match state.update_daemon_config(body).await {
+        Ok(cfg) => Json(cfg).into_response(),
+        Err(e) => api_error(StatusCode::BAD_REQUEST, e),
+    }
+}
+
+async fn accept_eula(State(state): State<AppState>) -> Response {
+    match state.accept_eula().await {
+        Ok(()) => Json(json!({ "ok": true, "eula_accepted": true })).into_response(),
+        Err(e) => api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
+    }
+}
+
+async fn start_server(State(state): State<AppState>) -> Response {
+    match state.start_server().await {
+        Ok(()) => Json(json!({
+            "ok": true,
+            "status": state.runtime.read().await.status
+        }))
+        .into_response(),
+        Err(e) => api_error(StatusCode::CONFLICT, e),
+    }
+}
+
+async fn stop_server(State(state): State<AppState>) -> Response {
+    match state.stop_server().await {
+        Ok(()) => Json(json!({
+            "ok": true,
+            "status": state.runtime.read().await.status
+        }))
+        .into_response(),
+        Err(e) => api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
+    }
+}
+
+async fn restart_server(State(state): State<AppState>) -> Response {
+    match state.restart_server().await {
+        Ok(()) => Json(json!({
+            "ok": true,
+            "status": state.runtime.read().await.status
+        }))
+        .into_response(),
+        Err(e) => api_error(StatusCode::CONFLICT, e),
+    }
+}
+
+#[derive(Deserialize)]
+struct CommandBody {
+    command: String,
+}
+
+async fn send_command(State(state): State<AppState>, Json(body): Json<CommandBody>) -> Response {
+    match state.send_command(&body.command).await {
+        Ok(()) => Json(json!({ "ok": true })).into_response(),
+        Err(e) => api_error(StatusCode::BAD_REQUEST, e),
+    }
+}
+
+async fn enable_maintenance(State(state): State<AppState>) -> Response {
+    match state.enable_maintenance_ftp().await {
+        Ok(()) => {
+            let cfg = state.get_config().await;
+            Json(json!({
+                "ok": true,
+                "status": ServerStatus::MaintenanceFtp,
+                "ftp": {
+                    "active": true,
+                    "port": cfg.ftp.ftp_port,
+                    "user": cfg.ftp.ftp_user,
+                    "root_dir": cfg.minecraft.data_dir.display().to_string(),
+                    "relative_dir": relative_to_home(&cfg.minecraft.data_dir),
+                }
+            }))
+            .into_response()
+        }
+        Err(e) => api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
+    }
+}
+
+async fn disable_maintenance(State(state): State<AppState>) -> Response {
+    match state.disable_maintenance_ftp().await {
+        Ok(()) => {
+            let cfg = state.get_config().await;
+            Json(json!({
+                "ok": true,
+                "status": state.runtime.read().await.status,
+                "ftp": {
+                    "active": false,
+                    "port": cfg.ftp.ftp_port,
+                    "user": cfg.ftp.ftp_user,
+                    "root_dir": cfg.minecraft.data_dir.display().to_string(),
+                    "relative_dir": relative_to_home(&cfg.minecraft.data_dir),
+                }
+            }))
+            .into_response()
+        }
+        Err(e) => api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
+    }
+}
+
+async fn get_players(State(state): State<AppState>) -> impl IntoResponse {
+    Json(players::get_players_overview(&state).await)
+}
+
+async fn refresh_players(State(state): State<AppState>) -> Response {
+    let status = state.runtime.read().await.status;
+    if status == ServerStatus::Online || status == ServerStatus::Starting {
+        if let Err(e) = state.send_command("list").await {
+            return api_error(StatusCode::BAD_REQUEST, e);
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    }
+    Json(players::get_players_overview(&state).await).into_response()
+}
+
+#[derive(Deserialize)]
+struct KickBody {
+    player: String,
+    reason: Option<String>,
+}
+
+async fn kick_player(State(state): State<AppState>, Json(body): Json<KickBody>) -> Response {
+    match players::kick_player(&state, &body.player, body.reason.as_deref()).await {
+        Ok(()) => Json(json!({ "ok": true })).into_response(),
+        Err(e) => api_error(StatusCode::BAD_REQUEST, e),
+    }
+}
+
+#[derive(Deserialize)]
+struct WhitelistBody {
+    action: String,
+    player: String,
+}
+
+async fn manage_whitelist(
+    State(state): State<AppState>,
+    Json(body): Json<WhitelistBody>,
+) -> Response {
+    match players::manage_whitelist(&state, &body.action, &body.player).await {
+        Ok(overview) => Json(overview).into_response(),
+        Err(e) => api_error(StatusCode::BAD_REQUEST, e),
+    }
+}
+
+#[derive(Deserialize)]
+struct OpBody {
+    action: String,
+    player: String,
+}
+
+async fn manage_op(State(state): State<AppState>, Json(body): Json<OpBody>) -> Response {
+    match players::manage_op(&state, &body.action, &body.player).await {
+        Ok(overview) => Json(overview).into_response(),
+        Err(e) => api_error(StatusCode::BAD_REQUEST, e),
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+struct PropertiesPayload {
+    entries: Vec<PropertyEntry>,
+}
+
+async fn get_properties(State(state): State<AppState>) -> Response {
+    let data_dir = state.data_dir().await;
+    match properties::read_properties(&data_dir) {
+        Ok(entries) => Json(PropertiesPayload { entries }).into_response(),
+        Err(e) => api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
+    }
+}
+
+async fn put_properties(
+    State(state): State<AppState>,
+    Json(payload): Json<PropertiesPayload>,
+) -> Response {
+    let data_dir = state.data_dir().await;
+    match properties::write_properties(&data_dir, &payload.entries) {
+        Ok(()) => Json(json!({ "ok": true })).into_response(),
+        Err(e) => api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
+    }
+}
+
+async fn list_mods(State(state): State<AppState>) -> Response {
+    let data_dir = state.data_dir().await;
+    match mods::list_mods(&data_dir) {
+        Ok(items) => Json(json!({ "mods": items })).into_response(),
+        Err(e) => api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
+    }
+}
+
+#[derive(Deserialize)]
+struct ToggleModBody {
+    filename: String,
+}
+
+async fn toggle_mod(State(state): State<AppState>, Json(body): Json<ToggleModBody>) -> Response {
+    let data_dir = state.data_dir().await;
+    match mods::toggle_mod(&data_dir, &body.filename) {
+        Ok(item) => Json(item).into_response(),
+        Err(e) => api_error(StatusCode::BAD_REQUEST, e),
+    }
+}
+
+async fn upload_mods(State(state): State<AppState>, mut multipart: Multipart) -> Response {
+    let data_dir = state.data_dir().await;
+    let mut uploaded = Vec::new();
+    while let Ok(Some(field)) = multipart.next_field().await {
+        let filename = match field.file_name() {
+            Some(name) => name.to_string(),
+            None => continue,
+        };
+        let bytes = match field.bytes().await {
+            Ok(b) => b,
+            Err(e) => return api_error(StatusCode::BAD_REQUEST, e),
+        };
+        match mods::save_uploaded_mod(&data_dir, &filename, &bytes) {
+            Ok(item) => uploaded.push(item),
+            Err(e) => return api_error(StatusCode::BAD_REQUEST, e),
+        }
+    }
+
+    if uploaded.is_empty() {
+        return api_error(StatusCode::BAD_REQUEST, "No se recibió ningún archivo .jar");
+    }
+
+    Json(json!({ "ok": true, "uploaded": uploaded })).into_response()
+}
+
+async fn delete_mod(
+    State(state): State<AppState>,
+    AxumPath(filename): AxumPath<String>,
+) -> Response {
+    let data_dir = state.data_dir().await;
+    match mods::delete_mod(&data_dir, &filename) {
+        Ok(()) => Json(json!({ "ok": true })).into_response(),
+        Err(e) => api_error(StatusCode::BAD_REQUEST, e),
+    }
+}
+
+async fn get_fabric_versions(State(state): State<AppState>) -> Response {
+    match fabric::fetch_fabric_versions(&state).await {
+        Ok(versions) => Json(versions).into_response(),
+        Err(e) => api_error(StatusCode::BAD_GATEWAY, e),
+    }
+}
+
+async fn update_fabric(
+    State(state): State<AppState>,
+    Json(req): Json<FabricUpdateRequest>,
+) -> Response {
+    match fabric::update_fabric_server(&state, req).await {
+        Ok(resp) => Json(resp).into_response(),
+        Err(e) => {
+            let msg = e.to_string();
+            let code = if msg.contains("OFFLINE") {
+                StatusCode::CONFLICT
+            } else {
+                StatusCode::INTERNAL_SERVER_ERROR
+            };
+            api_error(code, msg)
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct WsQuery {
+    token: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+enum WsClientMsg {
+    Command { command: String },
+    Ping,
+}
+
+async fn ws_handler(
+    ws: WebSocketUpgrade,
+    Query(query): Query<WsQuery>,
+    headers: HeaderMap,
+    State(state): State<AppState>,
+) -> Response {
+    let token = query
+        .token
+        .or_else(|| {
+            headers
+                .get("X-Auth-Token")
+                .and_then(|v| v.to_str().ok())
+                .map(String::from)
+        })
+        .unwrap_or_default();
+
+    let expected = state.auth_token().await;
+    if !verify_token(&expected, &token) {
+        return (
+            StatusCode::UNAUTHORIZED,
+            Json(json!({ "error": "Token WebSocket inválido" })),
+        )
+            .into_response();
+    }
+
+    ws.on_upgrade(move |socket| handle_ws_connection(socket, state))
+}
+
+async fn handle_ws_connection(socket: WebSocket, state: AppState) {
+    let (mut sender, mut receiver) = socket.split();
+    let mut rx = state.ws_tx.subscribe();
+
+    // Immediately sync state + 500-line console history
+    let init_event = state.build_ws_init().await;
+    if let Ok(payload) = serde_json::to_string(&init_event) {
+        if sender.send(Message::Text(payload.into())).await.is_err() {
+            return;
+        }
+    }
+
+    let send_task = tokio::spawn(async move {
+        loop {
+            match rx.recv().await {
+                Ok(event) => {
+                    if let Ok(payload) = serde_json::to_string(&event) {
+                        if sender.send(Message::Text(payload.into())).await.is_err() {
+                            break;
+                        }
+                    }
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(skipped)) => {
+                    debug!("Cliente WS atrasado, omitidos {} eventos", skipped);
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+            }
+        }
+    });
+
+    let recv_state = state.clone();
+    let recv_task = tokio::spawn(async move {
+        while let Some(Ok(msg)) = receiver.next().await {
+            match msg {
+                Message::Text(text) => {
+                    if let Ok(parsed) = serde_json::from_str::<WsClientMsg>(&text) {
+                        match parsed {
+                            WsClientMsg::Command { command } => {
+                                if let Err(e) = recv_state.send_command(&command).await {
+                                    warn!("Error ejecutando comando WS: {}", e);
+                                }
+                            }
+                            WsClientMsg::Ping => {
+                                let _ = recv_state.ws_tx.send(WsEvent::Pong);
+                            }
+                        }
+                    }
+                }
+                Message::Close(_) => break,
+                _ => {}
+            }
+        }
+    });
+
+    tokio::select! {
+        _ = send_task => {},
+        _ = recv_task => {},
+    }
+}

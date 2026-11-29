@@ -1,0 +1,21 @@
+[package]
+name = "deneb-ui"
+version = "0.1.0"
+description = "Deneb native Tauri v2 remote manager for Fabric Minecraft server"
+authors = ["Deneb Contributors"]
+edition = "2021"
+
+[lib]
+name = "deneb_ui_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+tauri = { version = "2", features = [] }
+tokio = { version = "1.44", features = ["macros", "rt-multi-thread", "time"] }
+url = "2.5"

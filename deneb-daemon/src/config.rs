@@ -1,0 +1,419 @@
+use anyhow::{bail, Context, Result};
+use rand::RngCore;
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::path::{Path, PathBuf};
+use sysinfo::{MemoryRefreshKind, RefreshKind, System};
+
+pub const MIN_MEMORY_MB: u64 = 2048;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AppConfig {
+    pub server: ServerConfig,
+    pub minecraft: MinecraftConfig,
+    #[serde(default)]
+    pub ftp: FtpConfig,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ServerConfig {
+    #[serde(default = "default_bind_host")]
+    pub bind_host: String,
+    #[serde(default = "default_port")]
+    pub port: u16,
+    pub auth_token: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MinecraftConfig {
+    #[serde(default = "default_data_dir")]
+    pub data_dir: PathBuf,
+    #[serde(default = "default_backups_dir")]
+    pub backups_dir: PathBuf,
+    #[serde(default = "default_java_17")]
+    pub java_17_bin: PathBuf,
+    #[serde(default = "default_java_21")]
+    pub java_21_bin: PathBuf,
+    #[serde(default = "default_memory")]
+    pub memory: String,
+    #[serde(default = "default_stop_timeout")]
+    pub stop_timeout_secs: u64,
+    #[serde(default = "default_jvm_args")]
+    pub jvm_args: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FtpConfig {
+    #[serde(default = "default_ftp_service")]
+    pub service_name: String,
+    #[serde(default = "default_systemctl_bin")]
+    pub systemctl_bin: PathBuf,
+    #[serde(default = "default_ftp_port")]
+    pub ftp_port: u16,
+    #[serde(default = "default_ftp_user")]
+    pub ftp_user: String,
+}
+
+impl Default for FtpConfig {
+    fn default() -> Self {
+        Self {
+            service_name: default_ftp_service(),
+            systemctl_bin: default_systemctl_bin(),
+            ftp_port: default_ftp_port(),
+            ftp_user: default_ftp_user(),
+        }
+    }
+}
+
+fn default_bind_host() -> String {
+    "0.0.0.0".to_string()
+}
+
+fn default_port() -> u16 {
+    8765
+}
+
+pub fn expand_tilde(path: &Path) -> PathBuf {
+    let raw = path.to_string_lossy();
+    if raw == "~" {
+        if let Ok(home) = std::env::var("HOME") {
+            return PathBuf::from(home);
+        }
+    } else if let Some(rest) = raw.strip_prefix("~/") {
+        if let Ok(home) = std::env::var("HOME") {
+            return PathBuf::from(home).join(rest);
+        }
+    }
+    path.to_path_buf()
+}
+
+pub fn relative_to_home(path: &Path) -> String {
+    if let Ok(home) = std::env::var("HOME") {
+        let home_path = Path::new(&home);
+        if let Ok(rel) = path.strip_prefix(home_path) {
+            let s = rel.display().to_string();
+            if !s.is_empty() {
+                return s;
+            }
+        }
+    }
+    path.display().to_string()
+}
+
+fn default_data_dir() -> PathBuf {
+    expand_tilde(Path::new("~/deneb/server"))
+}
+
+fn default_backups_dir() -> PathBuf {
+    expand_tilde(Path::new("~/deneb/backups"))
+}
+
+fn default_java_17() -> PathBuf {
+    PathBuf::from("/opt/temurin-17-jre/bin/java")
+}
+
+fn default_java_21() -> PathBuf {
+    PathBuf::from("/opt/temurin-21-jre/bin/java")
+}
+
+fn default_memory() -> String {
+    "auto".to_string()
+}
+
+fn default_stop_timeout() -> u64 {
+    45
+}
+
+fn default_ftp_service() -> String {
+    "vsftpd".to_string()
+}
+
+fn default_systemctl_bin() -> PathBuf {
+    PathBuf::from("/usr/bin/systemctl")
+}
+
+fn default_ftp_port() -> u16 {
+    21
+}
+
+fn default_ftp_user() -> String {
+    std::env::var("USER")
+        .ok()
+        .filter(|u| !u.trim().is_empty())
+        .unwrap_or_else(|| "minecraft".to_string())
+}
+
+pub fn default_jvm_args() -> Vec<String> {
+    [
+        "-XX:+UseG1GC",
+        "-XX:+ParallelRefProcEnabled",
+        "-XX:MaxGCPauseMillis=200",
+        "-XX:+UnlockExperimentalVMOptions",
+        "-XX:+DisableExplicitGC",
+        "-XX:G1NewSizePercent=30",
+        "-XX:G1MaxNewSizePercent=40",
+        "-XX:G1HeapRegionSize=8M",
+        "-XX:G1ReservePercent=20",
+        "-XX:G1HeapWastePercent=5",
+        "-XX:G1MixedGCCountTarget=4",
+        "-XX:InitiatingHeapOccupancyPercent=15",
+        "-XX:G1MixedGCLiveThresholdPercent=90",
+        "-XX:G1RSetUpdatingPauseTimePercent=5",
+        "-XX:SurvivorRatio=32",
+        "-XX:+PerfDisableSharedMem",
+        "-XX:MaxTenuringThreshold=1",
+    ]
+    .into_iter()
+    .map(String::from)
+    .collect()
+}
+
+/// Returns total physical host memory in MiB.
+pub fn host_total_ram_mb() -> u64 {
+    let sys = System::new_with_specifics(
+        RefreshKind::nothing().with_memory(MemoryRefreshKind::everything()),
+    );
+    let total_bytes = sys.total_memory();
+    total_bytes / (1024 * 1024)
+}
+
+/// Computes ~70% of host physical RAM in MiB, clamped to at least 2048M.
+pub fn calculate_auto_memory_mb(total_ram_mb: u64) -> u64 {
+    let seventy_pct = ((total_ram_mb as f64) * 0.70).floor() as u64;
+    let rounded = if seventy_pct >= MIN_MEMORY_MB {
+        (seventy_pct / 256) * 256
+    } else {
+        seventy_pct
+    };
+    rounded.max(MIN_MEMORY_MB)
+}
+
+/// Resolves the effective JVM `-Xmx` value for a given config string and host RAM.
+pub fn resolve_effective_memory(configured: &str, total_ram_mb: u64) -> String {
+    let trimmed = configured.trim();
+    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("auto") {
+        format!("{}M", calculate_auto_memory_mb(total_ram_mb))
+    } else {
+        trimmed.to_string()
+    }
+}
+
+/// Validates and normalizes a memory setting (`auto`, `4G`, `4096M`, etc.) ensuring >= 2048M.
+pub fn validate_memory_setting(raw: &str) -> Result<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("auto") {
+        return Ok("auto".to_string());
+    }
+
+    let (num_part, suffix) = trimmed.split_at(trimmed.len().saturating_sub(1));
+    let value: u64 = num_part
+        .parse()
+        .map_err(|_| anyhow::anyhow!("Formato de memoria inválido '{}'. Usa valores como 'auto', '4G', '8G' o '4096M'.", raw))?;
+
+    let (mb, norm_suffix) = match suffix {
+        "M" | "m" => (value, 'M'),
+        "G" | "g" => (value.saturating_mul(1024), 'G'),
+        _ => bail!(
+            "Sufijo de memoria inválido en '{}'. Usa 'M' o 'G' (ej. '4096M', '8G') o 'auto'.",
+            raw
+        ),
+    };
+
+    if mb < MIN_MEMORY_MB {
+        bail!(
+            "La memoria máxima (-Xmx) debe ser al menos {}M (2G) para ser compatible con -Xms2G.",
+            MIN_MEMORY_MB
+        );
+    }
+
+    Ok(format!("{}{}", value, norm_suffix))
+}
+
+impl AppConfig {
+    pub fn default_with_generated_token() -> Self {
+        let mut bytes = [0u8; 24];
+        rand::rng().fill_bytes(&mut bytes);
+        let token = hex::encode(bytes);
+
+        Self {
+            server: ServerConfig {
+                bind_host: default_bind_host(),
+                port: default_port(),
+                auth_token: token,
+            },
+            minecraft: MinecraftConfig {
+                data_dir: default_data_dir(),
+                backups_dir: default_backups_dir(),
+                java_17_bin: default_java_17(),
+                java_21_bin: default_java_21(),
+                memory: default_memory(),
+                stop_timeout_secs: default_stop_timeout(),
+                jvm_args: default_jvm_args(),
+            },
+            ftp: FtpConfig::default(),
+        }
+    }
+
+    pub fn expand_paths(&mut self) {
+        self.minecraft.data_dir = expand_tilde(&self.minecraft.data_dir);
+        self.minecraft.backups_dir = expand_tilde(&self.minecraft.backups_dir);
+        self.minecraft.java_17_bin = expand_tilde(&self.minecraft.java_17_bin);
+        self.minecraft.java_21_bin = expand_tilde(&self.minecraft.java_21_bin);
+        self.ftp.systemctl_bin = expand_tilde(&self.ftp.systemctl_bin);
+    }
+
+    pub fn ensure_directories(&self) -> Result<()> {
+        fs::create_dir_all(&self.minecraft.data_dir).with_context(|| {
+            format!(
+                "No se pudo crear el directorio de datos {}",
+                self.minecraft.data_dir.display()
+            )
+        })?;
+        let mods_dir = self.minecraft.data_dir.join("mods");
+        fs::create_dir_all(&mods_dir).with_context(|| {
+            format!("No se pudo crear el directorio de mods {}", mods_dir.display())
+        })?;
+        fs::create_dir_all(&self.minecraft.backups_dir).with_context(|| {
+            format!(
+                "No se pudo crear el directorio de backups {}",
+                self.minecraft.backups_dir.display()
+            )
+        })?;
+        Ok(())
+    }
+
+    pub fn effective_memory(&self) -> String {
+        resolve_effective_memory(&self.minecraft.memory, host_total_ram_mb())
+    }
+
+    pub fn resolve_config_path(cli_path: Option<&Path>) -> PathBuf {
+        if let Some(p) = cli_path {
+            return expand_tilde(p);
+        }
+        if let Ok(env_path) = std::env::var("DENEB_CONFIG") {
+            let trimmed = env_path.trim();
+            if !trimmed.is_empty() {
+                return expand_tilde(Path::new(trimmed));
+            }
+        }
+        let local = PathBuf::from("config.toml");
+        if local.exists() {
+            return local;
+        }
+        if let Ok(home) = std::env::var("HOME") {
+            return PathBuf::from(home)
+                .join(".config")
+                .join("deneb-daemon")
+                .join("config.toml");
+        }
+        local
+    }
+
+    pub fn save_to(&self, path: &Path) -> Result<()> {
+        if let Some(parent) = path.parent() {
+            if !parent.as_os_str().is_empty() {
+                fs::create_dir_all(parent).with_context(|| {
+                    format!("No se pudo crear directorio {}", parent.display())
+                })?;
+            }
+        }
+
+        let serialized = toml::to_string_pretty(self)?;
+        let tmp_name = format!(
+            ".{}.tmp",
+            path.file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("config.toml")
+        );
+        let tmp_path = path.with_file_name(tmp_name);
+        fs::write(&tmp_path, serialized)
+            .with_context(|| format!("No se pudo escribir {}", tmp_path.display()))?;
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = fs::set_permissions(&tmp_path, fs::Permissions::from_mode(0o600));
+        }
+
+        fs::rename(&tmp_path, path)
+            .with_context(|| format!("No se pudo reemplazar {}", path.display()))?;
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
+        }
+
+        Ok(())
+    }
+
+    pub fn load_or_create(path: &Path) -> Result<(Self, bool)> {
+        if path.exists() {
+            let content = fs::read_to_string(path)
+                .with_context(|| format!("No se pudo leer {}", path.display()))?;
+            let mut cfg: AppConfig = toml::from_str(&content)
+                .with_context(|| format!("Error de sintaxis TOML en {}", path.display()))?;
+            cfg.expand_paths();
+            Ok((cfg, false))
+        } else {
+            let mut cfg = Self::default_with_generated_token();
+            cfg.expand_paths();
+            cfg.save_to(path)?;
+            Ok((cfg, true))
+        }
+    }
+}
+
+/// Constant-time token comparison to avoid timing side-channels.
+pub fn verify_token(expected: &str, provided: &str) -> bool {
+    let a = expected.as_bytes();
+    let b = provided.as_bytes();
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (&x, &y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_auto_memory_calculation() {
+        // 16 GiB host -> ~70% = 11468 MB -> rounded down to 256M multiple = 11264M
+        assert_eq!(calculate_auto_memory_mb(16384), 11264);
+        // Very small host -> clamped to 2048M
+        assert_eq!(calculate_auto_memory_mb(2048), 2048);
+        assert_eq!(calculate_auto_memory_mb(1024), 2048);
+        assert_eq!(resolve_effective_memory("auto", 16384), "11264M");
+        assert_eq!(resolve_effective_memory("", 16384), "11264M");
+        assert_eq!(resolve_effective_memory("8G", 16384), "8G");
+    }
+
+    #[test]
+    fn test_validate_memory_setting() {
+        assert_eq!(validate_memory_setting("auto").unwrap(), "auto");
+        assert_eq!(validate_memory_setting("AUTO").unwrap(), "auto");
+        assert_eq!(validate_memory_setting("8g").unwrap(), "8G");
+        assert_eq!(validate_memory_setting("4096m").unwrap(), "4096M");
+        assert!(validate_memory_setting("1G").is_err());
+        assert!(validate_memory_setting("1024M").is_err());
+        assert!(validate_memory_setting("invalid").is_err());
+    }
+
+    #[test]
+    fn test_expand_tilde() {
+        let expanded = expand_tilde(Path::new("~/deneb/server"));
+        if let Ok(home) = std::env::var("HOME") {
+            assert_eq!(expanded, PathBuf::from(home).join("deneb/server"));
+        }
+        assert_eq!(
+            expand_tilde(Path::new("/opt/temurin-21-jre/bin/java")),
+            PathBuf::from("/opt/temurin-21-jre/bin/java")
+        );
+    }
+}
