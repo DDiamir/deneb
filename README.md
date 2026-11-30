@@ -4,7 +4,7 @@
 
 # Deneb
 
-**Deneb** es un panel de control nativo, rápido y ligero para administrar servidores de **Minecraft Java Edition (Fabric)** en Linux de forma remota, **sin Docker ni RCON**.
+**Deneb** es un panel de control nativo, rápido y ligero para administrar servidores de **Minecraft Java Edition (Fabric)** en Linux de forma remota.
 
 ---
 
