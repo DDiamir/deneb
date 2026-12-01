@@ -17,6 +17,9 @@ java_21_bin = "/opt/temurin-21-jre/bin/java"
 # Memoria máxima JVM (-Xms2G -Xmx<memory>). Usa "auto" para calcular ~70% de la RAM física (mín. 2048M).
 memory = "auto"
 stop_timeout_secs = 45
+# Reinicio automático programado (por instancia, solo mientras el servidor está ONLINE)
+auto_restart_enabled = false
+auto_restart_interval_minutes = 360
 jvm_args = [
   "-XX:+UseG1GC",
   "-XX:+ParallelRefProcEnabled",

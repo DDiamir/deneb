@@ -64,6 +64,9 @@ pub struct StatusResponse {
     pub eula_accepted: bool,
     pub ftp_available: bool,
     pub data_dir: String,
+    pub auto_restart_enabled: bool,
+    pub auto_restart_interval_minutes: u64,
+    pub next_auto_restart_at: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -76,6 +79,8 @@ pub struct DaemonConfigResponse {
     pub java_17_bin: String,
     pub java_21_bin: String,
     pub ftp_user: String,
+    pub auto_restart_enabled: bool,
+    pub auto_restart_interval_minutes: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -86,6 +91,10 @@ pub struct UpdateDaemonConfigRequest {
     pub java_17_bin: String,
     pub java_21_bin: String,
     pub ftp_user: String,
+    #[serde(default)]
+    pub auto_restart_enabled: Option<bool>,
+    #[serde(default)]
+    pub auto_restart_interval_minutes: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -103,6 +112,9 @@ pub enum WsEvent {
         eula_accepted: bool,
         ftp_available: bool,
         data_dir: String,
+        auto_restart_enabled: bool,
+        auto_restart_interval_minutes: u64,
+        next_auto_restart_at: Option<u64>,
         console_history: Vec<ConsoleLine>,
     },
     ConsoleLine {
@@ -117,6 +129,9 @@ pub enum WsEvent {
         eula_accepted: bool,
         ftp_available: bool,
         data_dir: String,
+        auto_restart_enabled: bool,
+        auto_restart_interval_minutes: u64,
+        next_auto_restart_at: Option<u64>,
     },
     Metrics {
         metrics: MetricsSnapshot,

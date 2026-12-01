@@ -43,6 +43,9 @@ interface AppState {
   eulaAccepted: boolean;
   ftpAvailable: boolean;
   dataDir: string;
+  autoRestartEnabled: boolean;
+  autoRestartIntervalMinutes: number;
+  nextAutoRestartAt: number | null;
   consoleLines: ConsoleLine[];
   commandHistory: string[];
   historyIndex: number;
@@ -74,6 +77,9 @@ const state: AppState = {
   eulaAccepted: true,
   ftpAvailable: true,
   dataDir: "",
+  autoRestartEnabled: false,
+  autoRestartIntervalMinutes: 360,
+  nextAutoRestartAt: null,
   consoleLines: [],
   commandHistory: [],
   historyIndex: -1,
@@ -144,6 +150,18 @@ function formatUptime(secs: number): string {
   if (h > 0) return `${h}h ${m}m ${s}s`;
   return `${m}m ${s}s`;
 }
+
+function formatCountdownShort(remainingSecs: number): string {
+  const secs = Math.max(0, Math.floor(remainingSecs));
+  const h = Math.floor(secs / 3600);
+  const m = Math.floor((secs % 3600) / 60);
+  const s = secs % 60;
+  if (h > 0) return `${h}h ${m}m`;
+  if (m > 0) return `${m}m ${s}s`;
+  return `${s}s`;
+}
+
+const AUTO_RESTART_PRESETS = new Set([120, 240, 360, 720, 1440]);
 
 function predictJavaForMc(mcVersion: string): string {
   const match = mcVersion.match(/^(\d+)\.(\d+)(?:\.(\d+))?/);
@@ -271,6 +289,37 @@ function renderConnectionBadge(
   }
 }
 
+function renderAutoRestartBadge(): void {
+  const badge = $("auto-restart-badge");
+  const connected = Boolean(state.client && state.connection?.connected && state.connection.auth_ok);
+
+  if (
+    !connected ||
+    state.status !== "ONLINE" ||
+    !state.autoRestartEnabled ||
+    state.nextAutoRestartAt == null
+  ) {
+    badge.classList.add("hidden");
+    return;
+  }
+
+  const nowSecs = Math.floor(Date.now() / 1000);
+  const remaining = Math.max(0, state.nextAutoRestartAt - nowSecs);
+  const targetDate = new Date(state.nextAutoRestartAt * 1000);
+  const clock = targetDate.toLocaleTimeString([], {
+    hour12: false,
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+
+  $("auto-restart-badge-text").textContent =
+    remaining > 0
+      ? `Reinicio auto: en ${formatCountdownShort(remaining)} (${clock})`
+      : `Reinicio auto: ahora (${clock})`;
+  badge.title = `Reinicio automático cada ${state.autoRestartIntervalMinutes} min · Próximo: ${targetDate.toLocaleString()}`;
+  badge.classList.remove("hidden");
+}
+
 function renderStatusAndControls(): void {
   const badge = $("server-status-badge");
   const st = state.status;
@@ -351,6 +400,8 @@ function renderStatusAndControls(): void {
     warning.classList.add("hidden");
     btnUpdate.disabled = !connected || state.busyAction;
   }
+
+  renderAutoRestartBadge();
 }
 
 function renderMetrics(m: MetricsSnapshot): void {
@@ -786,6 +837,9 @@ function resetServerRuntimeView(): void {
   state.eulaAccepted = true;
   state.ftpAvailable = true;
   state.dataDir = "";
+  state.autoRestartEnabled = false;
+  state.autoRestartIntervalMinutes = 360;
+  state.nextAutoRestartAt = null;
   state.consoleLines = [];
   state.players = { online: [], whitelist: [], ops: [] };
   state.mods = [];
@@ -895,6 +949,9 @@ function handleWsEvent(ev: WsEvent): void {
       state.eulaAccepted = ev.eula_accepted;
       state.ftpAvailable = ev.ftp_available;
       state.dataDir = ev.data_dir;
+      state.autoRestartEnabled = ev.auto_restart_enabled;
+      state.autoRestartIntervalMinutes = ev.auto_restart_interval_minutes;
+      state.nextAutoRestartAt = ev.next_auto_restart_at;
       state.players.online = ev.online_players;
       state.consoleLines = ev.console_history.slice(-MAX_RENDERED_LINES);
       renderMetrics(ev.metrics);
@@ -914,6 +971,9 @@ function handleWsEvent(ev: WsEvent): void {
       state.eulaAccepted = ev.eula_accepted;
       state.ftpAvailable = ev.ftp_available;
       state.dataDir = ev.data_dir;
+      state.autoRestartEnabled = ev.auto_restart_enabled;
+      state.autoRestartIntervalMinutes = ev.auto_restart_interval_minutes;
+      state.nextAutoRestartAt = ev.next_auto_restart_at;
       renderStatusAndControls();
       break;
     case "metrics":
@@ -946,6 +1006,9 @@ async function refreshAllAuxiliaryTabs(): Promise<void> {
     state.eulaAccepted = status.eula_accepted;
     state.ftpAvailable = status.ftp_available;
     state.dataDir = status.data_dir;
+    state.autoRestartEnabled = status.auto_restart_enabled;
+    state.autoRestartIntervalMinutes = status.auto_restart_interval_minutes;
+    state.nextAutoRestartAt = status.next_auto_restart_at;
     state.players = players;
     state.mods = mods;
     state.properties = props;
@@ -1056,6 +1119,51 @@ function closeSettingsModal(): void {
   $("settings-modal").classList.add("hidden");
 }
 
+function applyAutoRestartToForm(enabled: boolean, intervalMinutes: number): void {
+  const safeMinutes = Math.max(2, Math.floor(intervalMinutes || 360));
+  const cb = $<HTMLInputElement>("daemon-auto-restart-enabled");
+  const preset = $<HTMLSelectElement>("daemon-auto-restart-preset");
+  const valueInp = $<HTMLInputElement>("daemon-auto-restart-value");
+  const unitSel = $<HTMLSelectElement>("daemon-auto-restart-unit");
+
+  cb.checked = enabled;
+
+  if (AUTO_RESTART_PRESETS.has(safeMinutes)) {
+    preset.value = String(safeMinutes);
+    valueInp.value = String(safeMinutes / 60);
+    unitSel.value = "hours";
+  } else {
+    preset.value = "custom";
+    if (safeMinutes >= 60 && safeMinutes % 60 === 0) {
+      valueInp.value = String(safeMinutes / 60);
+      unitSel.value = "hours";
+    } else {
+      valueInp.value = String(safeMinutes);
+      unitSel.value = "minutes";
+    }
+  }
+}
+
+function readAutoRestartIntervalMinutes(): number {
+  const rawVal = Number($<HTMLInputElement>("daemon-auto-restart-value").value);
+  const unit = $<HTMLSelectElement>("daemon-auto-restart-unit").value;
+  if (!Number.isFinite(rawVal) || rawVal <= 0) return 0;
+  return unit === "hours" ? Math.round(rawVal * 60) : Math.round(rawVal);
+}
+
+function syncAutoRestartControlsDisabled(formEnabled: boolean): void {
+  const cb = $<HTMLInputElement>("daemon-auto-restart-enabled");
+  const preset = $<HTMLSelectElement>("daemon-auto-restart-preset");
+  const valueInp = $<HTMLInputElement>("daemon-auto-restart-value");
+  const unitSel = $<HTMLSelectElement>("daemon-auto-restart-unit");
+
+  cb.disabled = !formEnabled;
+  const subDisabled = !formEnabled || !cb.checked;
+  preset.disabled = subDisabled;
+  valueInp.disabled = subDisabled;
+  unitSel.disabled = subDisabled;
+}
+
 async function populateDaemonConfigForm(): Promise<void> {
   const disconnectedBox = $("daemon-config-disconnected");
   const saveBtn = $<HTMLButtonElement>("btn-save-daemon-cfg");
@@ -1072,6 +1180,7 @@ async function populateDaemonConfigForm(): Promise<void> {
     disconnectedBox.classList.remove("hidden");
     saveBtn.disabled = true;
     inputs.forEach((inp) => (inp.disabled = true));
+    syncAutoRestartControlsDisabled(false);
     $("daemon-ram-hint").innerHTML = `RAM física del host: <strong>--</strong>`;
     return;
   }
@@ -1079,6 +1188,7 @@ async function populateDaemonConfigForm(): Promise<void> {
   disconnectedBox.classList.add("hidden");
   saveBtn.disabled = true;
   inputs.forEach((inp) => (inp.disabled = true));
+  syncAutoRestartControlsDisabled(false);
 
   try {
     const cfg = await state.client.getDaemonConfig();
@@ -1091,6 +1201,7 @@ async function populateDaemonConfigForm(): Promise<void> {
     $<HTMLInputElement>("daemon-java17").value = cfg.java_17_bin;
     $<HTMLInputElement>("daemon-java21").value = cfg.java_21_bin;
     $<HTMLInputElement>("daemon-ftp-user").value = cfg.ftp_user;
+    applyAutoRestartToForm(cfg.auto_restart_enabled, cfg.auto_restart_interval_minutes);
 
     const hintEl = $("daemon-ram-hint");
     hintEl.innerHTML = `RAM física del host: <strong></strong> · Límite efectivo actual: <code></code>`;
@@ -1099,6 +1210,7 @@ async function populateDaemonConfigForm(): Promise<void> {
 
     saveBtn.disabled = false;
     inputs.forEach((inp) => (inp.disabled = false));
+    syncAutoRestartControlsDisabled(true);
   } catch (e) {
     showToast(`No se pudo cargar config.toml del daemon: ${(e as Error).message}`, "error");
   }
@@ -1293,9 +1405,45 @@ function wireEvents(): void {
     void connectToDaemon();
   });
 
+  // Auto-restart interval controls sync inside Daemon Settings
+  $<HTMLInputElement>("daemon-auto-restart-enabled").addEventListener("change", () => {
+    syncAutoRestartControlsDisabled(Boolean(state.client));
+  });
+
+  $<HTMLSelectElement>("daemon-auto-restart-preset").addEventListener("change", (e) => {
+    const val = (e.target as HTMLSelectElement).value;
+    if (val === "custom") return;
+    const mins = Number(val);
+    if (Number.isFinite(mins) && mins >= 60) {
+      $<HTMLInputElement>("daemon-auto-restart-value").value = String(mins / 60);
+      $<HTMLSelectElement>("daemon-auto-restart-unit").value = "hours";
+    }
+  });
+
+  const syncPresetFromCustom = (): void => {
+    const mins = readAutoRestartIntervalMinutes();
+    $<HTMLSelectElement>("daemon-auto-restart-preset").value = AUTO_RESTART_PRESETS.has(mins)
+      ? String(mins)
+      : "custom";
+  };
+
+  $<HTMLInputElement>("daemon-auto-restart-value").addEventListener("input", syncPresetFromCustom);
+  $<HTMLSelectElement>("daemon-auto-restart-unit").addEventListener("change", syncPresetFromCustom);
+
   // Save Daemon Config (PUT /api/config)
   $("daemon-config-form").addEventListener("submit", async (e) => {
     e.preventDefault();
+    const autoEnabled = $<HTMLInputElement>("daemon-auto-restart-enabled").checked;
+    const autoMinutes = readAutoRestartIntervalMinutes();
+
+    if (autoEnabled && autoMinutes < 2) {
+      showToast(
+        "El intervalo de reinicio automático debe ser de al menos 2 minutos.",
+        "error",
+      );
+      return;
+    }
+
     await runApiAction(async (c) => {
       const updated = await c.saveDaemonConfig({
         memory: $<HTMLInputElement>("daemon-memory").value.trim(),
@@ -1304,10 +1452,14 @@ function wireEvents(): void {
         java_17_bin: $<HTMLInputElement>("daemon-java17").value.trim(),
         java_21_bin: $<HTMLInputElement>("daemon-java21").value.trim(),
         ftp_user: $<HTMLInputElement>("daemon-ftp-user").value.trim(),
+        auto_restart_enabled: autoEnabled,
+        auto_restart_interval_minutes: autoMinutes > 0 ? autoMinutes : 360,
       });
       state.daemonConfig = updated;
       state.memory = updated.effective_memory;
       state.dataDir = updated.data_dir;
+      state.autoRestartEnabled = updated.auto_restart_enabled;
+      state.autoRestartIntervalMinutes = updated.auto_restart_interval_minutes;
       await populateDaemonConfigForm();
       renderStatusAndControls();
       showToast(
@@ -1565,6 +1717,7 @@ async function bootstrap(): Promise<void> {
   state.appSettings = await loadSettings();
   renderServerSelector();
   renderStatusAndControls();
+  window.setInterval(renderAutoRestartBadge, 1000);
   await connectToDaemon();
 }
 

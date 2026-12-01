@@ -105,6 +105,7 @@ async fn main() -> Result<()> {
     );
 
     monitor::spawn_monitor_task(Arc::clone(&manager));
+    minecraft::spawn_auto_restart_task(Arc::clone(&manager));
 
     let app = api::build_router(Arc::clone(&manager));
     let listener = TcpListener::bind(bind_addr).await?;

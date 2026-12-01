@@ -97,6 +97,14 @@
             Falta configurar <code>vsftpd</code> / <code>sudoers</code> en el servidor
           </span>
         </div>
+
+        <div class="auto-restart-pill hidden" id="auto-restart-badge" title="Próximo reinicio automático programado">
+          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <circle cx="12" cy="12" r="10"></circle>
+            <polyline points="12 6 12 12 16 14"></polyline>
+          </svg>
+          <span id="auto-restart-badge-text">Reinicio auto: --</span>
+        </div>
       </section>
 
       <!-- Clean Server Onboarding Banner (No Fabric JAR installed) -->
@@ -502,6 +510,54 @@
           <div class="form-group">
             <label for="daemon-ftp-user">Usuario FTP del servidor (<code>ftp_user</code>)</label>
             <input type="text" id="daemon-ftp-user" class="input" placeholder="usuario" />
+          </div>
+
+          <div class="auto-restart-section">
+            <div class="auto-restart-section-header">
+              <h4>Reinicio Automático Programado</h4>
+              <label class="checkbox-label auto-restart-toggle">
+                <input type="checkbox" id="daemon-auto-restart-enabled" />
+                Activado
+              </label>
+            </div>
+
+            <div class="form-group">
+              <label for="daemon-auto-restart-preset">Frecuencia de reinicio</label>
+              <select id="daemon-auto-restart-preset" class="input">
+                <option value="120">Cada 2 horas</option>
+                <option value="240">Cada 4 horas</option>
+                <option value="360">Cada 6 horas</option>
+                <option value="720">Cada 12 horas</option>
+                <option value="1440">Cada 24 horas</option>
+                <option value="custom">Personalizado</option>
+              </select>
+            </div>
+
+            <div class="form-row-2">
+              <div class="form-group">
+                <label for="daemon-auto-restart-value">Intervalo</label>
+                <input
+                  type="number"
+                  id="daemon-auto-restart-value"
+                  class="input"
+                  min="1"
+                  max="525600"
+                  step="1"
+                  value="6"
+                />
+              </div>
+              <div class="form-group">
+                <label for="daemon-auto-restart-unit">Unidad</label>
+                <select id="daemon-auto-restart-unit" class="input">
+                  <option value="hours">Horas</option>
+                  <option value="minutes">Minutos</option>
+                </select>
+              </div>
+            </div>
+
+            <small class="muted-text">
+              Solo corre mientras el servidor está <strong>ONLINE</strong> (mínimo 2 minutos). Antes de reiniciar ejecutará <code>save-all</code> y enviará avisos en el chat a <strong>1 min</strong>, <strong>30s</strong>, <strong>15s</strong> y <strong>5, 4, 3, 2, 1s</strong>.
+            </small>
           </div>
 
           <div class="modal-actions">

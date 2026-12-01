@@ -1,6 +1,6 @@
 use crate::config::{
-    expand_tilde, host_total_ram_mb, relative_to_home, validate_memory_setting, AppConfig,
-    MinecraftConfig,
+    compute_next_restart_timestamp, expand_tilde, host_total_ram_mb, relative_to_home,
+    validate_auto_restart, validate_memory_setting, AppConfig, MinecraftConfig,
 };
 use crate::ftp;
 use crate::models::{
@@ -23,6 +23,28 @@ use tracing::{error, info, warn};
 
 pub const CONSOLE_BUFFER_CAPACITY: usize = 500;
 
+pub const AUTO_RESTART_COUNTDOWN_STEPS: &[(u64, &str)] = &[
+    (60, "say [Deneb] Reinicio automatico del servidor en 1 minuto."),
+    (30, "say [Deneb] Reinicio automatico del servidor en 30 segundos."),
+    (15, "say [Deneb] Reinicio automatico del servidor en 15 segundos."),
+    (5, "say [Deneb] Reinicio automatico en 5..."),
+    (4, "say [Deneb] Reinicio automatico en 4..."),
+    (3, "say [Deneb] Reinicio automatico en 3..."),
+    (2, "say [Deneb] Reinicio automatico en 2..."),
+    (1, "say [Deneb] Reinicio automatico en 1..."),
+];
+
+pub const AUTO_RESTART_FINAL_CHAT_CMD: &str =
+    "say [Deneb] Guardando mundo y reiniciando servidor ahora...";
+
+fn now_unix_secs() -> u64 {
+    Utc::now().timestamp().max(0) as u64
+}
+
+fn now_unix_millis() -> u64 {
+    Utc::now().timestamp_millis().max(0) as u64
+}
+
 pub struct RuntimeState {
     pub status: ServerStatus,
     pub console_buffer: VecDeque<ConsoleLine>,
@@ -30,6 +52,7 @@ pub struct RuntimeState {
     pub stdin: Option<ChildStdin>,
     pub pid: Option<u32>,
     pub started_at: Option<DateTime<Utc>>,
+    pub next_auto_restart_at: Option<u64>,
     pub online_players: BTreeSet<String>,
     pub latest_metrics: MetricsSnapshot,
     pub kill_tx: Option<oneshot::Sender<()>>,
@@ -45,6 +68,7 @@ impl Default for RuntimeState {
             stdin: None,
             pid: None,
             started_at: None,
+            next_auto_restart_at: None,
             online_players: BTreeSet::new(),
             latest_metrics: MetricsSnapshot {
                 timestamp: Utc::now(),
@@ -62,6 +86,7 @@ pub struct ServerManager {
     pub runtime: RwLock<RuntimeState>,
     pub ftp_available: RwLock<bool>,
     pub lifecycle_lock: Mutex<()>,
+    pub auto_restart_notify: Notify,
     pub ws_tx: broadcast::Sender<WsEvent>,
     pub http_client: reqwest::Client,
 }
@@ -84,6 +109,7 @@ impl ServerManager {
             runtime: RwLock::new(rt),
             ftp_available: RwLock::new(ftp_avail),
             lifecycle_lock: Mutex::new(()),
+            auto_restart_notify: Notify::new(),
             ws_tx,
             http_client,
         })
@@ -123,6 +149,22 @@ impl ServerManager {
         }
     }
 
+    pub async fn recalculate_auto_restart_schedule(&self) {
+        let cfg = self.get_config().await;
+        {
+            let mut rt = self.runtime.write().await;
+            if rt.status == ServerStatus::Online && cfg.minecraft.auto_restart_enabled {
+                rt.next_auto_restart_at = Some(compute_next_restart_timestamp(
+                    now_unix_secs(),
+                    cfg.minecraft.auto_restart_interval_minutes,
+                ));
+            } else {
+                rt.next_auto_restart_at = None;
+            }
+        }
+        self.auto_restart_notify.notify_one();
+    }
+
     pub async fn get_status_response(&self) -> StatusResponse {
         let cfg = self.get_config().await;
         let ftp_available = self.refresh_ftp_available().await;
@@ -132,6 +174,12 @@ impl ServerManager {
         let eula_accepted = is_eula_accepted(&cfg.minecraft.data_dir);
         let total_ram_mb = host_total_ram_mb();
         let effective_memory = cfg.effective_memory();
+        let next_auto_restart_at =
+            if rt.status == ServerStatus::Online && cfg.minecraft.auto_restart_enabled {
+                rt.next_auto_restart_at
+            } else {
+                None
+            };
 
         StatusResponse {
             status: rt.status,
@@ -145,6 +193,9 @@ impl ServerManager {
             eula_accepted,
             ftp_available,
             data_dir: cfg.minecraft.data_dir.display().to_string(),
+            auto_restart_enabled: cfg.minecraft.auto_restart_enabled,
+            auto_restart_interval_minutes: cfg.minecraft.auto_restart_interval_minutes,
+            next_auto_restart_at,
         }
     }
 
@@ -157,6 +208,12 @@ impl ServerManager {
         let eula_accepted = is_eula_accepted(&cfg.minecraft.data_dir);
         let total_ram_mb = host_total_ram_mb();
         let effective_memory = cfg.effective_memory();
+        let next_auto_restart_at =
+            if rt.status == ServerStatus::Online && cfg.minecraft.auto_restart_enabled {
+                rt.next_auto_restart_at
+            } else {
+                None
+            };
 
         WsEvent::Init {
             status: rt.status,
@@ -170,6 +227,9 @@ impl ServerManager {
             eula_accepted,
             ftp_available,
             data_dir: cfg.minecraft.data_dir.display().to_string(),
+            auto_restart_enabled: cfg.minecraft.auto_restart_enabled,
+            auto_restart_interval_minutes: cfg.minecraft.auto_restart_interval_minutes,
+            next_auto_restart_at,
             console_history: rt.console_buffer.iter().cloned().collect(),
         }
     }
@@ -187,6 +247,8 @@ impl ServerManager {
             java_17_bin: cfg.minecraft.java_17_bin.display().to_string(),
             java_21_bin: cfg.minecraft.java_21_bin.display().to_string(),
             ftp_user: cfg.ftp.ftp_user.clone(),
+            auto_restart_enabled: cfg.minecraft.auto_restart_enabled,
+            auto_restart_interval_minutes: cfg.minecraft.auto_restart_interval_minutes,
         }
     }
 
@@ -210,11 +272,23 @@ impl ServerManager {
         }
 
         let mut updated = self.get_config().await;
+        let prev_auto_enabled = updated.minecraft.auto_restart_enabled;
+        let prev_auto_interval = updated.minecraft.auto_restart_interval_minutes;
+
+        let new_auto_enabled = req.auto_restart_enabled.unwrap_or(prev_auto_enabled);
+        let new_auto_interval = req
+            .auto_restart_interval_minutes
+            .unwrap_or(prev_auto_interval);
+        let validated_auto_interval =
+            validate_auto_restart(new_auto_enabled, new_auto_interval)?;
+
         updated.minecraft.memory = validated_memory;
         updated.minecraft.data_dir = expand_tilde(Path::new(data_dir_raw));
         updated.minecraft.backups_dir = expand_tilde(Path::new(backups_dir_raw));
         updated.minecraft.java_17_bin = expand_tilde(Path::new(java_17_raw));
         updated.minecraft.java_21_bin = expand_tilde(Path::new(java_21_raw));
+        updated.minecraft.auto_restart_enabled = new_auto_enabled;
+        updated.minecraft.auto_restart_interval_minutes = validated_auto_interval;
         if !ftp_user_raw.is_empty() {
             updated.ftp.ftp_user = ftp_user_raw.to_string();
         }
@@ -227,10 +301,14 @@ impl ServerManager {
             *guard = updated;
         }
 
+        if prev_auto_enabled != new_auto_enabled || prev_auto_interval != validated_auto_interval {
+            self.recalculate_auto_restart_schedule().await;
+        }
+
         self.refresh_ftp_available().await;
         self.push_system_message(
             "INFO",
-            "Configuración del daemon actualizada en config.toml (se aplicará al próximo arranque).",
+            "Configuración del daemon actualizada en config.toml.",
         )
         .await;
         self.broadcast_status().await;
@@ -296,16 +374,26 @@ impl ServerManager {
     async fn inspect_minecraft_log_line(&self, line: &str) {
         // Detect server finished booting
         if line.contains("Done (") && line.contains("For help, type \"help\"") {
+            let cfg = self.get_config().await;
             let changed = {
                 let mut rt = self.runtime.write().await;
                 if rt.status == ServerStatus::Starting {
                     rt.status = ServerStatus::Online;
+                    if cfg.minecraft.auto_restart_enabled {
+                        rt.next_auto_restart_at = Some(compute_next_restart_timestamp(
+                            now_unix_secs(),
+                            cfg.minecraft.auto_restart_interval_minutes,
+                        ));
+                    } else {
+                        rt.next_auto_restart_at = None;
+                    }
                     true
                 } else {
                     false
                 }
             };
             if changed {
+                self.auto_restart_notify.notify_one();
                 self.broadcast_status().await;
             }
         }
@@ -335,12 +423,21 @@ impl ServerManager {
 
     pub async fn broadcast_status(&self) {
         let cfg = self.get_config().await;
-        let status = self.runtime.read().await.status;
+        let (status, next_raw) = {
+            let rt = self.runtime.read().await;
+            (rt.status, rt.next_auto_restart_at)
+        };
         let ftp_available = *self.ftp_available.read().await;
         let installed_fabric = detect_fabric_jar(&cfg.minecraft);
         let server_jar_present = installed_fabric.jar_name.is_some();
         let eula_accepted = is_eula_accepted(&cfg.minecraft.data_dir);
         let effective_memory = cfg.effective_memory();
+        let next_auto_restart_at =
+            if status == ServerStatus::Online && cfg.minecraft.auto_restart_enabled {
+                next_raw
+            } else {
+                None
+            };
 
         let _ = self.ws_tx.send(WsEvent::StatusChanged {
             status,
@@ -351,6 +448,9 @@ impl ServerManager {
             eula_accepted,
             ftp_available,
             data_dir: cfg.minecraft.data_dir.display().to_string(),
+            auto_restart_enabled: cfg.minecraft.auto_restart_enabled,
+            auto_restart_interval_minutes: cfg.minecraft.auto_restart_interval_minutes,
+            next_auto_restart_at,
         });
     }
 
@@ -452,10 +552,12 @@ impl ServerManager {
             rt.stdin = stdin;
             rt.pid = pid;
             rt.started_at = Some(Utc::now());
+            rt.next_auto_restart_at = None;
             rt.online_players.clear();
             rt.kill_tx = Some(kill_tx);
             rt.exit_notify = Some(exit_notify.clone());
         }
+        self.auto_restart_notify.notify_one();
 
         self.push_system_message(
             "INFO",
@@ -522,6 +624,7 @@ impl ServerManager {
                 rt.stdin = None;
                 rt.pid = None;
                 rt.started_at = None;
+                rt.next_auto_restart_at = None;
                 rt.kill_tx = None;
                 rt.online_players.clear();
                 rt.latest_metrics.java_pid = None;
@@ -533,6 +636,7 @@ impl ServerManager {
                 rt.exit_notify = None;
             }
 
+            mgr.auto_restart_notify.notify_one();
             exit_notify.notify_waiters();
             mgr.broadcast_status().await;
             let _ = mgr
@@ -580,10 +684,12 @@ impl ServerManager {
                 }
                 ServerStatus::Starting | ServerStatus::Online | ServerStatus::Stopping => {
                     rt.status = ServerStatus::Stopping;
+                    rt.next_auto_restart_at = None;
                     rt.exit_notify.clone()
                 }
             }
         };
+        self.auto_restart_notify.notify_one();
 
         let stop_timeout_secs = self.config.read().await.minecraft.stop_timeout_secs;
 
@@ -675,7 +781,9 @@ impl ServerManager {
         {
             let mut rt = self.runtime.write().await;
             rt.status = ServerStatus::MaintenanceFtp;
+            rt.next_auto_restart_at = None;
         }
+        self.auto_restart_notify.notify_one();
 
         self.push_system_message(
             "INFO",
@@ -728,6 +836,160 @@ impl ServerManager {
 
         Ok(())
     }
+
+    async fn is_auto_restart_target_valid(&self, expected_target: u64) -> bool {
+        let cfg = self.get_config().await;
+        if !cfg.minecraft.auto_restart_enabled {
+            return false;
+        }
+        let rt = self.runtime.read().await;
+        rt.status == ServerStatus::Online && rt.next_auto_restart_at == Some(expected_target)
+    }
+
+    async fn execute_scheduled_restart(self: &Arc<Self>, expected_target: u64) {
+        // Avoid overlapping with any manual stop, restart, Fabric update, or Maintenance FTP
+        let Ok(_guard) = self.lifecycle_lock.try_lock() else {
+            info!(
+                "Reinicio automático omitido porque ya hay una operación de ciclo de vida en curso."
+            );
+            return;
+        };
+
+        if !self.is_auto_restart_target_valid(expected_target).await {
+            return;
+        }
+
+        {
+            let mut rt = self.runtime.write().await;
+            rt.next_auto_restart_at = None;
+        }
+
+        let _ = self.send_command(AUTO_RESTART_FINAL_CHAT_CMD).await;
+        tokio::time::sleep(Duration::from_millis(350)).await;
+
+        self.push_system_message(
+            "INFO",
+            "Ejecutando reinicio automático programado (save-all → stop → inicio)...",
+        )
+        .await;
+
+        if let Err(e) = self.stop_server_locked().await {
+            error!("Error deteniendo Minecraft durante reinicio automático: {}", e);
+            return;
+        }
+
+        tokio::time::sleep(Duration::from_secs(1)).await;
+
+        // Abort restart if server entered MaintenanceFtp meanwhile
+        if self.runtime.read().await.status != ServerStatus::Offline {
+            return;
+        }
+
+        if let Err(e) = self.start_server_locked().await {
+            error!(
+                "Error iniciando Minecraft tras reinicio automático programado: {}",
+                e
+            );
+            self.push_system_message(
+                "ERROR",
+                format!("No se pudo reiniciar Minecraft automáticamente: {}", e),
+            )
+            .await;
+        }
+    }
+}
+
+/// Spawns the per-instance background scheduler for scheduled automatic restarts.
+pub fn spawn_auto_restart_task(manager: Arc<ServerManager>) {
+    tokio::spawn(async move {
+        loop {
+            let (status, enabled, next_at) = {
+                let cfg = manager.get_config().await;
+                let rt = manager.runtime.read().await;
+                (
+                    rt.status,
+                    cfg.minecraft.auto_restart_enabled,
+                    rt.next_auto_restart_at,
+                )
+            };
+
+            let Some(target_secs) = next_at else {
+                manager.auto_restart_notify.notified().await;
+                continue;
+            };
+
+            if status != ServerStatus::Online || !enabled {
+                manager.auto_restart_notify.notified().await;
+                continue;
+            }
+
+            let target_ms = target_secs.saturating_mul(1000);
+            let countdown_start_ms = target_secs.saturating_sub(60).saturating_mul(1000);
+            let now_ms = now_unix_millis();
+
+            // Sleep until T - 60s, waking immediately on any config or status change
+            if now_ms < countdown_start_ms {
+                let wait = Duration::from_millis(countdown_start_ms - now_ms);
+                tokio::select! {
+                    _ = tokio::time::sleep(wait) => {}
+                    _ = manager.auto_restart_notify.notified() => {
+                        continue;
+                    }
+                }
+                continue;
+            }
+
+            // Inside final 60-second countdown sequence
+            let mut aborted = false;
+            for &(secs_before, chat_cmd) in AUTO_RESTART_COUNTDOWN_STEPS {
+                let step_ms = target_secs.saturating_sub(secs_before).saturating_mul(1000);
+                let cur_ms = now_unix_millis();
+                if cur_ms < step_ms {
+                    let wait = Duration::from_millis(step_ms - cur_ms);
+                    tokio::select! {
+                        _ = tokio::time::sleep(wait) => {}
+                        _ = manager.auto_restart_notify.notified() => {
+                            aborted = true;
+                            break;
+                        }
+                    }
+                }
+
+                if !manager.is_auto_restart_target_valid(target_secs).await {
+                    aborted = true;
+                    break;
+                }
+
+                if let Err(e) = manager.send_command(chat_cmd).await {
+                    warn!("No se pudo enviar aviso de reinicio automático: {}", e);
+                    aborted = true;
+                    break;
+                }
+            }
+
+            if aborted {
+                continue;
+            }
+
+            // Wait until T = 0s
+            let cur_ms = now_unix_millis();
+            if cur_ms < target_ms {
+                let wait = Duration::from_millis(target_ms - cur_ms);
+                tokio::select! {
+                    _ = tokio::time::sleep(wait) => {}
+                    _ = manager.auto_restart_notify.notified() => {
+                        continue;
+                    }
+                }
+            }
+
+            if !manager.is_auto_restart_target_valid(target_secs).await {
+                continue;
+            }
+
+            manager.execute_scheduled_restart(target_secs).await;
+        }
+    });
 }
 
 pub fn is_eula_accepted(data_dir: &Path) -> bool {
@@ -937,8 +1199,28 @@ mod tests {
             java_21_bin: PathBuf::from("/opt/temurin-21-jre/bin/java"),
             memory: "auto".to_string(),
             stop_timeout_secs: 45,
+            auto_restart_enabled: false,
+            auto_restart_interval_minutes: 360,
             jvm_args: default_jvm_args(),
         }
+    }
+
+    #[test]
+    fn test_auto_restart_countdown_sequence() {
+        let secs: Vec<u64> = AUTO_RESTART_COUNTDOWN_STEPS.iter().map(|(s, _)| *s).collect();
+        assert_eq!(secs, vec![60, 30, 15, 5, 4, 3, 2, 1]);
+        assert_eq!(
+            AUTO_RESTART_COUNTDOWN_STEPS[0].1,
+            "say [Deneb] Reinicio automatico del servidor en 1 minuto."
+        );
+        assert_eq!(
+            AUTO_RESTART_COUNTDOWN_STEPS[7].1,
+            "say [Deneb] Reinicio automatico en 1..."
+        );
+        assert_eq!(
+            AUTO_RESTART_FINAL_CHAT_CMD,
+            "say [Deneb] Guardando mundo y reiniciando servidor ahora..."
+        );
     }
 
     #[test]

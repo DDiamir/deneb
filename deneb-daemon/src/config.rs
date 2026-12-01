@@ -6,6 +6,9 @@ use std::path::{Path, PathBuf};
 use sysinfo::{MemoryRefreshKind, RefreshKind, System};
 
 pub const MIN_MEMORY_MB: u64 = 2048;
+pub const MIN_AUTO_RESTART_MINUTES: u64 = 2;
+pub const MAX_AUTO_RESTART_MINUTES: u64 = 525_600; // 1 año
+pub const DEFAULT_AUTO_RESTART_MINUTES: u64 = 360; // 6 horas
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppConfig {
@@ -38,6 +41,10 @@ pub struct MinecraftConfig {
     pub memory: String,
     #[serde(default = "default_stop_timeout")]
     pub stop_timeout_secs: u64,
+    #[serde(default)]
+    pub auto_restart_enabled: bool,
+    #[serde(default = "default_auto_restart_interval_minutes")]
+    pub auto_restart_interval_minutes: u64,
     #[serde(default = "default_jvm_args")]
     pub jvm_args: Vec<String>,
 }
@@ -122,6 +129,10 @@ fn default_memory() -> String {
 
 fn default_stop_timeout() -> u64 {
     45
+}
+
+fn default_auto_restart_interval_minutes() -> u64 {
+    DEFAULT_AUTO_RESTART_MINUTES
 }
 
 fn default_ftp_service() -> String {
@@ -229,6 +240,35 @@ pub fn validate_memory_setting(raw: &str) -> Result<String> {
     Ok(format!("{}{}", value, norm_suffix))
 }
 
+/// Validates auto-restart interval settings.
+/// When enabled, the interval must be at least 2 minutes.
+pub fn validate_auto_restart(enabled: bool, interval_minutes: u64) -> Result<u64> {
+    if enabled {
+        if interval_minutes < MIN_AUTO_RESTART_MINUTES {
+            bail!(
+                "El intervalo de reinicio automático debe ser de al menos {} minutos cuando está activado.",
+                MIN_AUTO_RESTART_MINUTES
+            );
+        }
+        if interval_minutes > MAX_AUTO_RESTART_MINUTES {
+            bail!(
+                "El intervalo de reinicio automático no puede superar {} minutos.",
+                MAX_AUTO_RESTART_MINUTES
+            );
+        }
+        Ok(interval_minutes)
+    } else if interval_minutes == 0 {
+        Ok(DEFAULT_AUTO_RESTART_MINUTES)
+    } else {
+        Ok(interval_minutes.min(MAX_AUTO_RESTART_MINUTES))
+    }
+}
+
+/// Computes the Unix timestamp (seconds) of the next scheduled restart given a base timestamp and interval in minutes.
+pub fn compute_next_restart_timestamp(now_unix_secs: u64, interval_minutes: u64) -> u64 {
+    now_unix_secs.saturating_add(interval_minutes.saturating_mul(60))
+}
+
 impl AppConfig {
     pub fn default_with_generated_token() -> Self {
         let mut bytes = [0u8; 24];
@@ -248,6 +288,8 @@ impl AppConfig {
                 java_21_bin: default_java_21(),
                 memory: default_memory(),
                 stop_timeout_secs: default_stop_timeout(),
+                auto_restart_enabled: false,
+                auto_restart_interval_minutes: default_auto_restart_interval_minutes(),
                 jvm_args: default_jvm_args(),
             },
             ftp: FtpConfig::default(),
@@ -415,5 +457,45 @@ mod tests {
             expand_tilde(Path::new("/opt/temurin-21-jre/bin/java")),
             PathBuf::from("/opt/temurin-21-jre/bin/java")
         );
+    }
+
+    #[test]
+    fn test_validate_auto_restart() {
+        assert_eq!(validate_auto_restart(true, 2).unwrap(), 2);
+        assert_eq!(validate_auto_restart(true, 360).unwrap(), 360);
+        assert!(validate_auto_restart(true, 0).is_err());
+        assert!(validate_auto_restart(true, 1).is_err());
+        assert!(validate_auto_restart(true, MAX_AUTO_RESTART_MINUTES + 1).is_err());
+        assert_eq!(
+            validate_auto_restart(false, 0).unwrap(),
+            DEFAULT_AUTO_RESTART_MINUTES
+        );
+        assert_eq!(validate_auto_restart(false, 120).unwrap(), 120);
+    }
+
+    #[test]
+    fn test_compute_next_restart_timestamp() {
+        assert_eq!(compute_next_restart_timestamp(1_700_000_000, 2), 1_700_000_120);
+        assert_eq!(
+            compute_next_restart_timestamp(1_700_000_000, 360),
+            1_700_021_600
+        );
+    }
+
+    #[test]
+    fn test_legacy_config_defaults_auto_restart() {
+        let legacy_toml = r#"
+[server]
+bind_host = "0.0.0.0"
+port = 8765
+auth_token = "test_token"
+
+[minecraft]
+data_dir = "~/deneb/server"
+backups_dir = "~/deneb/backups"
+"#;
+        let cfg: AppConfig = toml::from_str(legacy_toml).expect("legacy toml should parse");
+        assert!(!cfg.minecraft.auto_restart_enabled);
+        assert_eq!(cfg.minecraft.auto_restart_interval_minutes, 360);
     }
 }

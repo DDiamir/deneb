@@ -81,6 +81,9 @@ export interface StatusResponse {
   eula_accepted: boolean;
   ftp_available: boolean;
   data_dir: string;
+  auto_restart_enabled: boolean;
+  auto_restart_interval_minutes: number;
+  next_auto_restart_at: number | null;
 }
 
 export interface DaemonConfigResponse {
@@ -92,6 +95,8 @@ export interface DaemonConfigResponse {
   java_17_bin: string;
   java_21_bin: string;
   ftp_user: string;
+  auto_restart_enabled: boolean;
+  auto_restart_interval_minutes: number;
 }
 
 export interface UpdateDaemonConfigRequest {
@@ -101,6 +106,8 @@ export interface UpdateDaemonConfigRequest {
   java_17_bin: string;
   java_21_bin: string;
   ftp_user: string;
+  auto_restart_enabled: boolean;
+  auto_restart_interval_minutes: number;
 }
 
 export type WsEvent =
@@ -117,6 +124,9 @@ export type WsEvent =
       eula_accepted: boolean;
       ftp_available: boolean;
       data_dir: string;
+      auto_restart_enabled: boolean;
+      auto_restart_interval_minutes: number;
+      next_auto_restart_at: number | null;
       console_history: ConsoleLine[];
     }
   | {
@@ -133,6 +143,9 @@ export type WsEvent =
       eula_accepted: boolean;
       ftp_available: boolean;
       data_dir: string;
+      auto_restart_enabled: boolean;
+      auto_restart_interval_minutes: number;
+      next_auto_restart_at: number | null;
     }
   | {
       type: "metrics";

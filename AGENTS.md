@@ -97,12 +97,12 @@ Deneb/
 
 #### `deneb-daemon/`
 - `Cargo.toml` / `Cargo.lock`: Manifiesto y dependencias fijadas del daemon Rust.
-- `config.example.toml`: Plantilla genérica con `data_dir = "~/deneb/server"`, `backups_dir = "~/deneb/backups"`, `/opt/temurin-{17,21}-jre/bin/java` y `memory = "auto"`.
-- `src/main.rs`: Punto de entrada; parsea `--config` / `-c`, carga o genera la configuración, crea directorios iniciales, lanza el monitor cada 2 s, levanta Axum y gestiona apagado limpio (`Ctrl+C` / `SIGTERM`).
-- `src/config.rs`: Esquema `AppConfig`, expansión de `~` (`expand_tilde`, `relative_to_home`), cálculo dinámico de RAM al ~70 % (`calculate_auto_memory_mb`, `resolve_effective_memory`, `validate_memory_setting`), escritura atómica (`0600`) y comparación de token en tiempo constante (`verify_token`).
+- `config.example.toml`: Plantilla genérica con `data_dir = "~/deneb/server"`, `backups_dir = "~/deneb/backups"`, `/opt/temurin-{17,21}-jre/bin/java`, `memory = "auto"` y reinicio automático programado (`auto_restart_enabled = false`, `auto_restart_interval_minutes = 360`).
+- `src/main.rs`: Punto de entrada; parsea `--config` / `-c`, carga o genera la configuración, crea directorios iniciales, lanza el monitor cada 2 s y el planificador de reinicio automático, levanta Axum y gestiona apagado limpio (`Ctrl+C` / `SIGTERM`).
+- `src/config.rs`: Esquema `AppConfig` (incluidos `auto_restart_enabled` y `auto_restart_interval_minutes` con `#[serde(default)]`), expansión de `~` (`expand_tilde`, `relative_to_home`), cálculo dinámico de RAM al ~70 % (`calculate_auto_memory_mb`, `resolve_effective_memory`, `validate_memory_setting`), validación de reinicio automático (`validate_auto_restart`, mínimo `2` minutos cuando está activo; `compute_next_restart_timestamp`), escritura atómica (`0600`) y comparación de token en tiempo constante (`verify_token`).
 - `src/models.rs`: Modelos serializables REST y WebSocket (`ServerStatus`, `ConsoleLine`, `MetricsSnapshot`, `InstalledFabricInfo`, `FtpInfo`, `StatusResponse`, `DaemonConfigResponse`, `UpdateDaemonConfigRequest`, `WsEvent`).
 - `src/api.rs`: Router Axum, middleware `X-Auth-Token`, handlers REST `/api/*` (incluidos `/api/health`, `/api/status`, `/api/config` y `/api/eula/accept`) y WebSocket `/ws`.
-- `src/minecraft.rs`: `ServerManager` (`RwLock<AppConfig>`, `RwLock<RuntimeState>`, `RwLock<bool>` para `ftp_available`); detección del JAR Fabric, selección y validación en disco de Temurin 17/21, lanzamiento de Java (`-Xms2G -Xmx<límite>` sin `-XX:+AlwaysPreTouch`), buffer circular de 500 líneas, parseo de logs/jugadores, `save-all` → `stop`, gestión de `eula.txt`, actualización de `config.toml` y Modo Mantenimiento FTP aislado por instancia.
+- `src/minecraft.rs`: `ServerManager` (`RwLock<AppConfig>`, `RwLock<RuntimeState>`, `RwLock<bool>` para `ftp_available`, `Notify` para `auto_restart_notify`); detección del JAR Fabric, selección y validación en disco de Temurin 17/21, lanzamiento de Java (`-Xms2G -Xmx<límite>` sin `-XX:+AlwaysPreTouch`), buffer circular de 500 líneas, parseo de logs/jugadores, `save-all` → `stop`, gestión de `eula.txt`, actualización de `config.toml`, planificador `spawn_auto_restart_task` (solo en `ONLINE`, cuenta regresiva por `say` a 1 min, 30 s, 15 s y 5..1 s, `save-all` + reinicio limpio sin solapamientos) y Modo Mantenimiento FTP aislado por instancia.
 - `src/ftp.rs`: `check_ftp_available` (verifica unidad/binario de `vsftpd` y permisos `sudo -n -l` sin efectos secundarios), `start_ftp` y `stop_ftp`.
 - `src/monitor.rs`: Tarea `tokio` cada 2 s con `sysinfo` que recopila CPU % del host, RAM total/usada del host, RAM RSS del PID Java y uptime.
 - `src/players.rs`: Lectura de `whitelist.json` y `ops.json`, validación estricta de nombres de jugador y ejecución de `kick`, `whitelist add/remove` y `op/deop`.
@@ -141,9 +141,9 @@ Deneb/
 | Método | Ruta | Propósito / Payload |
 | --- | --- | --- |
 | `GET` | `/api/health` | Health check rápido (ping principal/secundario), validación de token (`auth_ok`), RAM total y capacidades. |
-| `GET` | `/api/status` | Estado completo (`status`, `installed_fabric`, `metrics`, `online_players`, `ftp`, `memory`, `total_ram_mb`, `server_jar_present`, `eula_accepted`, `ftp_available`, `data_dir`). |
-| `GET` | `/api/config` | Lee configuración editable (`memory`, `effective_memory`, `total_ram_mb`, `data_dir`, `backups_dir`, `java_17_bin`, `java_21_bin`, `ftp_user`) sin exponer `auth_token`. |
-| `PUT` | `/api/config` | Valida y persiste atómicamente (`0600`) los campos anteriores en el `config*.toml` activo sin tocar `auth_token` ni el puerto. |
+| `GET` | `/api/status` | Estado completo (`status`, `installed_fabric`, `metrics`, `online_players`, `ftp`, `memory`, `total_ram_mb`, `server_jar_present`, `eula_accepted`, `ftp_available`, `data_dir`, `auto_restart_enabled`, `auto_restart_interval_minutes`, `next_auto_restart_at`). |
+| `GET` | `/api/config` | Lee configuración editable (`memory`, `effective_memory`, `total_ram_mb`, `data_dir`, `backups_dir`, `java_17_bin`, `java_21_bin`, `ftp_user`, `auto_restart_enabled`, `auto_restart_interval_minutes`) sin exponer `auth_token`. |
+| `PUT` | `/api/config` | Valida y persiste atómicamente (`0600`) los campos anteriores en el `config*.toml` activo sin tocar `auth_token` ni el puerto, reprogramando al instante el temporizador de reinicio automático. |
 | `POST` | `/api/eula/accept` | Escribe `eula=true` en `data_dir/eula.txt` y emite actualización de estado. |
 | `POST` | `/api/server/start` | Detecta JAR, valida existencia del JRE adecuado y lanza Minecraft Fabric (`nogui`). |
 | `POST` | `/api/server/stop` | Apagado limpio (`save-all` → `stop` con timeout). |
@@ -168,9 +168,9 @@ Deneb/
 ### Protocolo WebSocket (`/ws?token=...`)
 - **Estados (`ServerStatus`):** `"OFFLINE"` | `"STARTING"` | `"ONLINE"` | `"STOPPING"` | `"MAINTENANCE_FTP"`.
 - **Eventos Servidor → Cliente (`WsEvent`, campo `"type"`):**
-  - `init`: estado inicial completo (`status`, `installed_fabric`, `metrics`, `online_players`, `ftp`, `memory`, `total_ram_mb`, `server_jar_present`, `eula_accepted`, `ftp_available`, `data_dir`, `console_history` de hasta 500 líneas).
+  - `init`: estado inicial completo (`status`, `installed_fabric`, `metrics`, `online_players`, `ftp`, `memory`, `total_ram_mb`, `server_jar_present`, `eula_accepted`, `ftp_available`, `data_dir`, `auto_restart_enabled`, `auto_restart_interval_minutes`, `next_auto_restart_at`, `console_history` de hasta 500 líneas).
   - `console_line`: `{ "type": "console_line", "line": { "id", "timestamp", "level", "stream", "text" } }`
-  - `status_changed`: `{ "type": "status_changed", "status", "installed_fabric", "ftp", "memory", "server_jar_present", "eula_accepted", "ftp_available", "data_dir" }`
+  - `status_changed`: `{ "type": "status_changed", "status", "installed_fabric", "ftp", "memory", "server_jar_present", "eula_accepted", "ftp_available", "data_dir", "auto_restart_enabled", "auto_restart_interval_minutes", "next_auto_restart_at" }`
   - `metrics` *(cada 2 s)*: `{ "type": "metrics", "metrics": { "timestamp", "host_cpu_percent", "host_ram_total_bytes", "host_ram_used_bytes", "java_pid", "java_rss_bytes", "mc_uptime_secs", "host_uptime_secs" } }`
   - `players_updated`: `{ "type": "players_updated", "online_players": ["..."] }`
   - `pong`: `{ "type": "pong" }`
