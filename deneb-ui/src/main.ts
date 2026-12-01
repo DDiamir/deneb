@@ -169,11 +169,13 @@ function predictJavaForMc(mcVersion: string): string {
   const major = Number(match[1]);
   const minor = Number(match[2]);
   const patch = Number(match[3] ?? 0);
-  const isLegacy =
-    major < 1 ||
-    (major === 1 && minor < 20) ||
-    (major === 1 && minor === 20 && patch < 5);
-  return isLegacy ? "Temurin 17 JRE (Java 17)" : "Temurin 21 JRE (Java 21)";
+  if (major < 1 || (major === 1 && minor < 17)) {
+    return "Temurin 8 JRE (Java 8)";
+  }
+  if (major === 1 && (minor < 20 || (minor === 20 && patch < 5))) {
+    return "Temurin 17 JRE (Java 17)";
+  }
+  return "Temurin 21 JRE (Java 21)";
 }
 
 function switchMainTab(target: string): void {
@@ -1171,6 +1173,7 @@ async function populateDaemonConfigForm(): Promise<void> {
     "daemon-memory",
     "daemon-data-dir",
     "daemon-backups-dir",
+    "daemon-java8",
     "daemon-java17",
     "daemon-java21",
     "daemon-ftp-user",
@@ -1198,6 +1201,7 @@ async function populateDaemonConfigForm(): Promise<void> {
     $<HTMLInputElement>("daemon-memory").value = cfg.memory;
     $<HTMLInputElement>("daemon-data-dir").value = cfg.data_dir;
     $<HTMLInputElement>("daemon-backups-dir").value = cfg.backups_dir;
+    $<HTMLInputElement>("daemon-java8").value = cfg.java_8_bin;
     $<HTMLInputElement>("daemon-java17").value = cfg.java_17_bin;
     $<HTMLInputElement>("daemon-java21").value = cfg.java_21_bin;
     $<HTMLInputElement>("daemon-ftp-user").value = cfg.ftp_user;
@@ -1449,6 +1453,7 @@ function wireEvents(): void {
         memory: $<HTMLInputElement>("daemon-memory").value.trim(),
         data_dir: $<HTMLInputElement>("daemon-data-dir").value.trim(),
         backups_dir: $<HTMLInputElement>("daemon-backups-dir").value.trim(),
+        java_8_bin: $<HTMLInputElement>("daemon-java8").value.trim(),
         java_17_bin: $<HTMLInputElement>("daemon-java17").value.trim(),
         java_21_bin: $<HTMLInputElement>("daemon-java21").value.trim(),
         ftp_user: $<HTMLInputElement>("daemon-ftp-user").value.trim(),

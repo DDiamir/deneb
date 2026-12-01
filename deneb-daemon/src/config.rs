@@ -33,9 +33,11 @@ pub struct MinecraftConfig {
     pub data_dir: PathBuf,
     #[serde(default = "default_backups_dir")]
     pub backups_dir: PathBuf,
-    #[serde(default = "default_java_17")]
+    #[serde(default = "default_java_8", alias = "java8_path")]
+    pub java_8_bin: PathBuf,
+    #[serde(default = "default_java_17", alias = "java17_path")]
     pub java_17_bin: PathBuf,
-    #[serde(default = "default_java_21")]
+    #[serde(default = "default_java_21", alias = "java21_path")]
     pub java_21_bin: PathBuf,
     #[serde(default = "default_memory")]
     pub memory: String,
@@ -113,6 +115,10 @@ fn default_data_dir() -> PathBuf {
 
 fn default_backups_dir() -> PathBuf {
     expand_tilde(Path::new("~/deneb/backups"))
+}
+
+fn default_java_8() -> PathBuf {
+    PathBuf::from("/opt/temurin-8-jre/bin/java")
 }
 
 fn default_java_17() -> PathBuf {
@@ -284,6 +290,7 @@ impl AppConfig {
             minecraft: MinecraftConfig {
                 data_dir: default_data_dir(),
                 backups_dir: default_backups_dir(),
+                java_8_bin: default_java_8(),
                 java_17_bin: default_java_17(),
                 java_21_bin: default_java_21(),
                 memory: default_memory(),
@@ -299,6 +306,7 @@ impl AppConfig {
     pub fn expand_paths(&mut self) {
         self.minecraft.data_dir = expand_tilde(&self.minecraft.data_dir);
         self.minecraft.backups_dir = expand_tilde(&self.minecraft.backups_dir);
+        self.minecraft.java_8_bin = expand_tilde(&self.minecraft.java_8_bin);
         self.minecraft.java_17_bin = expand_tilde(&self.minecraft.java_17_bin);
         self.minecraft.java_21_bin = expand_tilde(&self.minecraft.java_21_bin);
         self.ftp.systemctl_bin = expand_tilde(&self.ftp.systemctl_bin);
@@ -497,5 +505,27 @@ backups_dir = "~/deneb/backups"
         let cfg: AppConfig = toml::from_str(legacy_toml).expect("legacy toml should parse");
         assert!(!cfg.minecraft.auto_restart_enabled);
         assert_eq!(cfg.minecraft.auto_restart_interval_minutes, 360);
+        assert_eq!(
+            cfg.minecraft.java_8_bin,
+            PathBuf::from("/opt/temurin-8-jre/bin/java")
+        );
+    }
+
+    #[test]
+    fn test_java8_path_alias() {
+        let toml_with_alias = r#"
+[server]
+bind_host = "0.0.0.0"
+port = 8765
+auth_token = "test_token"
+
+[minecraft]
+java8_path = "/custom/java8/bin/java"
+"#;
+        let cfg: AppConfig = toml::from_str(toml_with_alias).expect("alias toml should parse");
+        assert_eq!(
+            cfg.minecraft.java_8_bin,
+            PathBuf::from("/custom/java8/bin/java")
+        );
     }
 }

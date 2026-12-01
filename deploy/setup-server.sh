@@ -79,6 +79,41 @@ generate_token() {
   fi
 }
 
+ensure_temurin_jres() {
+  local arch ver target_dir url missing=()
+  for ver in 8 17 21; do
+    if [[ ! -x "/opt/temurin-${ver}-jre/bin/java" ]]; then
+      missing+=("${ver}")
+    fi
+  done
+
+  if (( ${#missing[@]} == 0 )); then
+    echo "==> Eclipse Temurin JRE 8, 17 y 21 ya están instalados en /opt/; omitiendo descarga."
+    return 0
+  fi
+
+  case "$(uname -m)" in
+    x86_64|amd64) arch="x64" ;;
+    aarch64|arm64) arch="aarch64" ;;
+    *)
+      echo "Error: arquitectura no soportada por Adoptium en este instalador: $(uname -m)" >&2
+      return 1
+      ;;
+  esac
+
+  echo "==> Instalando Eclipse Temurin JRE faltantes (${missing[*]}) en /opt/..."
+  for ver in "${missing[@]}"; do
+    target_dir="/opt/temurin-${ver}-jre"
+    url="https://api.adoptium.net/v3/binary/latest/${ver}/ga/linux/${arch}/jre/hotspot/normal/eclipse"
+    echo "    Descargando Eclipse Temurin ${ver} JRE (${arch}) en ${target_dir}..."
+    sudo mkdir -p "${target_dir}"
+    curl -fSL "${url}" | sudo tar -xz --strip-components=1 -C "${target_dir}"
+    sudo chmod -R a+rX "${target_dir}"
+  done
+}
+
+ensure_temurin_jres
+
 echo "==> Compilando deneb-daemon (--release)..."
 cargo build --release --manifest-path "${DAEMON_DIR}/Cargo.toml"
 
@@ -134,10 +169,13 @@ auth_token = "${GENERATED_TOKEN}"
 [minecraft]
 data_dir = "${DATA_DIR}"
 backups_dir = "${BACKUPS_DIR}"
+java_8_bin = "/opt/temurin-8-jre/bin/java"
 java_17_bin = "/opt/temurin-17-jre/bin/java"
 java_21_bin = "/opt/temurin-21-jre/bin/java"
 memory = "${AUTO_MEM}"
 stop_timeout_secs = 45
+auto_restart_enabled = false
+auto_restart_interval_minutes = 360
 jvm_args = [
   "-XX:+UseG1GC",
   "-XX:+ParallelRefProcEnabled",

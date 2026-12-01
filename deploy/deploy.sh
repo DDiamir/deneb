@@ -79,6 +79,42 @@ REMOTE_HOST="${REMOTE#*@}"
 echo "==> Conectando con ${REMOTE}..."
 ssh "${REMOTE}" 'mkdir -p "$HOME/deneb-daemon" "$HOME/.config/deneb-daemon" "$HOME/.config/systemd/user"'
 
+echo "==> Verificando runtimes Eclipse Temurin JRE (8, 17, 21) en ${REMOTE}..."
+MISSING_JRES="$(ssh "${REMOTE}" '
+  missing=""
+  for ver in 8 17 21; do
+    if [ ! -x "/opt/temurin-${ver}-jre/bin/java" ]; then
+      missing="${missing} ${ver}"
+    fi
+  done
+  echo "${missing# }"
+')"
+
+if [[ -n "${MISSING_JRES}" ]]; then
+  echo "==> Instalando Eclipse Temurin JRE faltantes (${MISSING_JRES}) en /opt/..."
+  JRE_CMD='set -euo pipefail
+case "$(uname -m)" in
+  x86_64|amd64) ADOPTIUM_ARCH="x64" ;;
+  aarch64|arm64) ADOPTIUM_ARCH="aarch64" ;;
+  *) echo "Error: arquitectura no soportada: $(uname -m)" >&2; exit 1 ;;
+esac
+for ver in '"${MISSING_JRES}"'; do
+  target_dir="/opt/temurin-${ver}-jre"
+  if [ -x "${target_dir}/bin/java" ]; then
+    echo "    Temurin ${ver} JRE ya existe en ${target_dir}; omitiendo descarga."
+    continue
+  fi
+  url="https://api.adoptium.net/v3/binary/latest/${ver}/ga/linux/${ADOPTIUM_ARCH}/jre/hotspot/normal/eclipse"
+  echo "    Descargando Eclipse Temurin ${ver} JRE (${ADOPTIUM_ARCH}) en ${target_dir}..."
+  sudo mkdir -p "${target_dir}"
+  curl -fSL "${url}" | sudo tar -xz --strip-components=1 -C "${target_dir}"
+  sudo chmod -R a+rX "${target_dir}"
+done'
+  ssh -t "${REMOTE}" "bash -c $(printf '%q' "${JRE_CMD}")"
+else
+  echo "    Eclipse Temurin JRE 8, 17 y 21 ya están instalados en /opt/; omitiendo descarga."
+fi
+
 if [[ "${MODE}" == "auto" ]]; then
   if ssh "${REMOTE}" 'command -v cargo >/dev/null 2>&1 || [ -x "$HOME/.cargo/bin/cargo" ]'; then
     echo "==> Rust detectado en el servidor remoto: usando compilación remota nativa."
@@ -195,10 +231,13 @@ auth_token = "${GENERATED_TOKEN}"
 [minecraft]
 data_dir = "${DATA_DIR}"
 backups_dir = "${BACKUPS_DIR}"
+java_8_bin = "/opt/temurin-8-jre/bin/java"
 java_17_bin = "/opt/temurin-17-jre/bin/java"
 java_21_bin = "/opt/temurin-21-jre/bin/java"
 memory = "${AUTO_MEM}"
 stop_timeout_secs = 45
+auto_restart_enabled = false
+auto_restart_interval_minutes = 360
 jvm_args = [
   "-XX:+UseG1GC",
   "-XX:+ParallelRefProcEnabled",

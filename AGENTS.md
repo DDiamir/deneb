@@ -6,7 +6,7 @@ Referencia técnica oficial de arquitectura, estructura real de archivos, contra
 
 ## 1. Visión General y Arquitectura
 
-**Deneb** es un panel de control remoto nativo para servidores **Minecraft Java Edition (Fabric)** en Linux, **sin Docker ni RCON**, con soporte **multi-servidor** y **multi-instancia**:
+**Deneb** es un panel de control remoto nativo para servidores **Minecraft Java Edition (Fabric 1.14+)** en Linux, **sin Docker ni RCON**, con soporte **multi-servidor** y **multi-instancia**:
 
 - **`deneb-daemon/` (Servidor Host — Rust + Linux `systemd`):**
   - Servicio ligero en **Rust** (`tokio`, `axum`, `sysinfo`, `reqwest` con `rustls`) ejecutado como unidad `systemd` de usuario.
@@ -91,18 +91,18 @@ Deneb/
 
 #### Raíz
 - `icon.png`: Logotipo maestro de Deneb (`1254×1254`) usado en `README.md`, `deneb-ui/public/icon.png` y la generación de iconos nativos.
-- `README.md`: Documentación de usuario final (arquitectura, requisitos Temurin 17/21 y `vsftpd`, instalación paso a paso, multi-instancia y solución de problemas).
+- `README.md`: Documentación de usuario final (arquitectura, requisitos Temurin 8/17/21 y `vsftpd`, instalación paso a paso, multi-instancia y solución de problemas).
 - `AGENTS.md`: Esta guía técnica de referencia.
 - `.gitignore`: Excluye `**/target/`, `**/node_modules/`, `**/dist/`, `deneb-ui/src-tauri/gen/`, `**/config.toml`, `**/config_*.toml`, `.env*`, `**/*.rs.bk`, `*.log` y `.DS_Store`.
 
 #### `deneb-daemon/`
 - `Cargo.toml` / `Cargo.lock`: Manifiesto y dependencias fijadas del daemon Rust.
-- `config.example.toml`: Plantilla genérica con `data_dir = "~/deneb/server"`, `backups_dir = "~/deneb/backups"`, `/opt/temurin-{17,21}-jre/bin/java`, `memory = "auto"` y reinicio automático programado (`auto_restart_enabled = false`, `auto_restart_interval_minutes = 360`).
+- `config.example.toml`: Plantilla genérica con `data_dir = "~/deneb/server"`, `backups_dir = "~/deneb/backups"`, `/opt/temurin-{8,17,21}-jre/bin/java`, `memory = "auto"` y reinicio automático programado (`auto_restart_enabled = false`, `auto_restart_interval_minutes = 360`).
 - `src/main.rs`: Punto de entrada; parsea `--config` / `-c`, carga o genera la configuración, crea directorios iniciales, lanza el monitor cada 2 s y el planificador de reinicio automático, levanta Axum y gestiona apagado limpio (`Ctrl+C` / `SIGTERM`).
-- `src/config.rs`: Esquema `AppConfig` (incluidos `auto_restart_enabled` y `auto_restart_interval_minutes` con `#[serde(default)]`), expansión de `~` (`expand_tilde`, `relative_to_home`), cálculo dinámico de RAM al ~70 % (`calculate_auto_memory_mb`, `resolve_effective_memory`, `validate_memory_setting`), validación de reinicio automático (`validate_auto_restart`, mínimo `2` minutos cuando está activo; `compute_next_restart_timestamp`), escritura atómica (`0600`) y comparación de token en tiempo constante (`verify_token`).
+- `src/config.rs`: Esquema `AppConfig` (incluidos `java_8_bin` con alias `java8_path`, `java_17_bin`, `java_21_bin`, `auto_restart_enabled` y `auto_restart_interval_minutes` con `#[serde(default)]`), expansión de `~` (`expand_tilde`, `relative_to_home`), cálculo dinámico de RAM al ~70 % (`calculate_auto_memory_mb`, `resolve_effective_memory`, `validate_memory_setting`), validación de reinicio automático (`validate_auto_restart`, mínimo `2` minutos cuando está activo; `compute_next_restart_timestamp`), escritura atómica (`0600`) y comparación de token en tiempo constante (`verify_token`).
 - `src/models.rs`: Modelos serializables REST y WebSocket (`ServerStatus`, `ConsoleLine`, `MetricsSnapshot`, `InstalledFabricInfo`, `FtpInfo`, `StatusResponse`, `DaemonConfigResponse`, `UpdateDaemonConfigRequest`, `WsEvent`).
 - `src/api.rs`: Router Axum, middleware `X-Auth-Token`, handlers REST `/api/*` (incluidos `/api/health`, `/api/status`, `/api/config` y `/api/eula/accept`) y WebSocket `/ws`.
-- `src/minecraft.rs`: `ServerManager` (`RwLock<AppConfig>`, `RwLock<RuntimeState>`, `RwLock<bool>` para `ftp_available`, `Notify` para `auto_restart_notify`); detección del JAR Fabric, selección y validación en disco de Temurin 17/21, lanzamiento de Java (`-Xms2G -Xmx<límite>` sin `-XX:+AlwaysPreTouch`), buffer circular de 500 líneas, parseo de logs/jugadores, `save-all` → `stop`, gestión de `eula.txt`, actualización de `config.toml`, planificador `spawn_auto_restart_task` (solo en `ONLINE`, cuenta regresiva por `say` a 1 min, 30 s, 15 s y 5..1 s, `save-all` + reinicio limpio sin solapamientos) y Modo Mantenimiento FTP aislado por instancia.
+- `src/minecraft.rs`: `ServerManager` (`RwLock<AppConfig>`, `RwLock<RuntimeState>`, `RwLock<bool>` para `ftp_available`, `Notify` para `auto_restart_notify`); detección del JAR Fabric, selección y validación en disco de Temurin 8/17/21, filtrado de flags JVM compatible con Java 8 (`filter_jvm_args_for_java`), lanzamiento de Java (`-Xms2G -Xmx<límite>` sin `-XX:+AlwaysPreTouch`), buffer circular de 500 líneas, parseo de logs/jugadores, `save-all` → `stop`, gestión de `eula.txt`, actualización de `config.toml`, planificador `spawn_auto_restart_task` (solo en `ONLINE`, cuenta regresiva por `say` a 1 min, 30 s, 15 s y 5..1 s, `save-all` + reinicio limpio sin solapamientos) y Modo Mantenimiento FTP aislado por instancia.
 - `src/ftp.rs`: `check_ftp_available` (verifica unidad/binario de `vsftpd` y permisos `sudo -n -l` sin efectos secundarios), `start_ftp` y `stop_ftp`.
 - `src/monitor.rs`: Tarea `tokio` cada 2 s con `sysinfo` que recopila CPU % del host, RAM total/usada del host, RAM RSS del PID Java y uptime.
 - `src/players.rs`: Lectura de `whitelist.json` y `ops.json`, validación estricta de nombres de jugador y ejecución de `kick`, `whitelist add/remove` y `op/deop`.
@@ -124,8 +124,8 @@ Deneb/
 
 #### `deploy/`
 - `deneb-daemon.service`: Plantilla de referencia de unidad `systemd` de usuario (`ExecStart=%h/deneb-daemon/deneb-daemon --config %h/.config/deneb-daemon/config.toml`).
-- `setup-server.sh`: Instalador local directamente en el PC Servidor; compila release, reemplaza el binario atómicamente, soporta `--new-instance` (`deneb_2` :8766, `deneb_3` :8767…), crea `config*.toml` (`0600`) con `auth_token` y RAM al ~70 %, habilita `linger`, arranca la unidad dedicada, valida `/api/health` e imprime URL y `auth_token`.
-- `deploy.sh`: Despliegue remoto SSH/SCP desde el PC Cliente; admite `<usuario@host>` o `TARGET`, `[--remote-build | --binary]` y `[--new-instance]` sin interrumpir instancias previas.
+- `setup-server.sh`: Instalador local directamente en el PC Servidor; verifica/instala de forma idempotente Temurin 8/17/21 en `/opt/temurin-{8,17,21}-jre`, compila release, reemplaza el binario atómicamente, soporta `--new-instance` (`deneb_2` :8766, `deneb_3` :8767…), crea `config*.toml` (`0600`) con `auth_token` y RAM al ~70 %, habilita `linger`, arranca la unidad dedicada, valida `/api/health` e imprime URL y `auth_token`.
+- `deploy.sh`: Despliegue remoto SSH/SCP desde el PC Cliente; verifica/instala de forma idempotente Temurin 8/17/21 en `/opt/temurin-{8,17,21}-jre`, admite `<usuario@host>` o `TARGET`, `[--remote-build | --binary]` y `[--new-instance]` sin interrumpir instancias previas.
 
 ---
 
@@ -142,7 +142,7 @@ Deneb/
 | --- | --- | --- |
 | `GET` | `/api/health` | Health check rápido (ping principal/secundario), validación de token (`auth_ok`), RAM total y capacidades. |
 | `GET` | `/api/status` | Estado completo (`status`, `installed_fabric`, `metrics`, `online_players`, `ftp`, `memory`, `total_ram_mb`, `server_jar_present`, `eula_accepted`, `ftp_available`, `data_dir`, `auto_restart_enabled`, `auto_restart_interval_minutes`, `next_auto_restart_at`). |
-| `GET` | `/api/config` | Lee configuración editable (`memory`, `effective_memory`, `total_ram_mb`, `data_dir`, `backups_dir`, `java_17_bin`, `java_21_bin`, `ftp_user`, `auto_restart_enabled`, `auto_restart_interval_minutes`) sin exponer `auth_token`. |
+| `GET` | `/api/config` | Lee configuración editable (`memory`, `effective_memory`, `total_ram_mb`, `data_dir`, `backups_dir`, `java_8_bin`, `java_17_bin`, `java_21_bin`, `ftp_user`, `auto_restart_enabled`, `auto_restart_interval_minutes`) sin exponer `auth_token`. |
 | `PUT` | `/api/config` | Valida y persiste atómicamente (`0600`) los campos anteriores en el `config*.toml` activo sin tocar `auth_token` ni el puerto, reprogramando al instante el temporizador de reinicio automático. |
 | `POST` | `/api/eula/accept` | Escribe `eula=true` en `data_dir/eula.txt` y emite actualización de estado. |
 | `POST` | `/api/server/start` | Detecta JAR, valida existencia del JRE adecuado y lanza Minecraft Fabric (`nogui`). |
@@ -187,8 +187,9 @@ Deneb/
    - Soportar `--config <ruta>` para ejecutar instancias aisladas (`~/deneb/{server,backups}` en `:8765`, `~/deneb_2/{server,backups}` en `:8766`, etc.).
    - Expandir `~` al `$HOME` real y crear directorios automáticamente al iniciar.
    - Si `memory` es `"auto"` o vacío, calcular ~70 % de la RAM física (mínimo `2048M`) y lanzar Java con `-Xms2G -Xmx<límite>` **sin `-XX:+AlwaysPreTouch`**.
-3. **Selección y Validación de Java 17 / 21:**
-   - MC `< 1.20.5` → `minecraft.java_17_bin` (por defecto `/opt/temurin-17-jre/bin/java`).
+3. **Selección y Validación de Java 8 / 17 / 21 (Minecraft Fabric 1.14+):**
+   - MC `1.14` – `1.16.5` (`< 1.17.0`) → `minecraft.java_8_bin` (alias `java8_path`, por defecto `/opt/temurin-8-jre/bin/java`), filtrando automáticamente flags incompatibles con HotSpot 8 (`filter_jvm_args_for_java`).
+   - MC `1.17` – `1.20.4` → `minecraft.java_17_bin` (por defecto `/opt/temurin-17-jre/bin/java`).
    - MC `>= 1.20.5` → `minecraft.java_21_bin` (por defecto `/opt/temurin-21-jre/bin/java`).
    - Validar existencia del binario en disco antes de arrancar y devolver un error claro indicando qué versión de Eclipse Temurin falta.
 4. **Compatibilidad WebKitGTK en Linux (`deneb-ui`):**

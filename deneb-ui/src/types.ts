@@ -92,6 +92,7 @@ export interface DaemonConfigResponse {
   total_ram_mb: number;
   data_dir: string;
   backups_dir: string;
+  java_8_bin: string;
   java_17_bin: string;
   java_21_bin: string;
   ftp_user: string;
@@ -103,6 +104,7 @@ export interface UpdateDaemonConfigRequest {
   memory: string;
   data_dir: string;
   backups_dir: string;
+  java_8_bin: string;
   java_17_bin: string;
   java_21_bin: string;
   ftp_user: string;

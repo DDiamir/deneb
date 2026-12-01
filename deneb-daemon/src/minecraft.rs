@@ -244,6 +244,7 @@ impl ServerManager {
             total_ram_mb,
             data_dir: cfg.minecraft.data_dir.display().to_string(),
             backups_dir: cfg.minecraft.backups_dir.display().to_string(),
+            java_8_bin: cfg.minecraft.java_8_bin.display().to_string(),
             java_17_bin: cfg.minecraft.java_17_bin.display().to_string(),
             java_21_bin: cfg.minecraft.java_21_bin.display().to_string(),
             ftp_user: cfg.ftp.ftp_user.clone(),
@@ -260,6 +261,7 @@ impl ServerManager {
 
         let data_dir_raw = req.data_dir.trim();
         let backups_dir_raw = req.backups_dir.trim();
+        let java_8_raw = req.java_8_bin.as_deref().map(str::trim);
         let java_17_raw = req.java_17_bin.trim();
         let java_21_raw = req.java_21_bin.trim();
         let ftp_user_raw = req.ftp_user.trim();
@@ -269,6 +271,11 @@ impl ServerManager {
         }
         if java_17_raw.is_empty() || java_21_raw.is_empty() {
             bail!("Las rutas java_17_bin y java_21_bin no pueden estar vacías.");
+        }
+        if let Some(j8) = java_8_raw {
+            if j8.is_empty() {
+                bail!("La ruta java_8_bin no puede estar vacía.");
+            }
         }
 
         let mut updated = self.get_config().await;
@@ -285,6 +292,9 @@ impl ServerManager {
         updated.minecraft.memory = validated_memory;
         updated.minecraft.data_dir = expand_tilde(Path::new(data_dir_raw));
         updated.minecraft.backups_dir = expand_tilde(Path::new(backups_dir_raw));
+        if let Some(j8) = java_8_raw {
+            updated.minecraft.java_8_bin = expand_tilde(Path::new(j8));
+        }
         updated.minecraft.java_17_bin = expand_tilde(Path::new(java_17_raw));
         updated.minecraft.java_21_bin = expand_tilde(Path::new(java_21_raw));
         updated.minecraft.auto_restart_enabled = new_auto_enabled;
@@ -489,12 +499,13 @@ impl ServerManager {
         })?;
         let jar_path = data_dir.join(&jar_name);
         let java_bin = PathBuf::from(&fabric_info.selected_java_bin);
+        let java_major = java_major_from_label(&fabric_info.selected_java_label);
 
         if !java_bin.exists() {
-            let requirement = if fabric_info.selected_java_label.contains("17") {
-                "Eclipse Temurin 17 JRE (requerido para Minecraft < 1.20.5)"
-            } else {
-                "Eclipse Temurin 21 JRE (requerido para Minecraft >= 1.20.5)"
+            let requirement = match java_major {
+                8 => "Eclipse Temurin 8 JRE (requerido para Minecraft 1.14 – 1.16.5)",
+                17 => "Eclipse Temurin 17 JRE (requerido para Minecraft 1.17 – 1.20.4)",
+                _ => "Eclipse Temurin 21 JRE (requerido para Minecraft >= 1.20.5)",
             };
             bail!(
                 "Falta {}: no se encontró el ejecutable de Java en {}. Instálalo en el servidor o ajusta la ruta en Ajustes → Servidor (Daemon).",
@@ -504,17 +515,12 @@ impl ServerManager {
         }
 
         let mem = cfg.effective_memory();
-        let jvm_args: Vec<&String> = cfg
-            .minecraft
-            .jvm_args
-            .iter()
-            .filter(|arg| arg.as_str() != "-XX:+AlwaysPreTouch")
-            .collect();
+        let jvm_args = filter_jvm_args_for_java(&cfg.minecraft.jvm_args, java_major);
         let mut cmd = Command::new(&java_bin);
         cmd.current_dir(data_dir)
             .arg("-Xms2G")
             .arg(format!("-Xmx{}", mem))
-            .args(jvm_args)
+            .args(&jvm_args)
             .arg("-jar")
             .arg(&jar_path)
             .arg("nogui")
@@ -1096,14 +1102,90 @@ pub fn parse_mc_version_tuple(mc_version: &str) -> Option<(u32, u32, u32)> {
     Some((major, minor, patch))
 }
 
-/// Selects Temurin 17 for MC < 1.20.5 and Temurin 21 for MC >= 1.20.5.
+pub fn java_major_from_label(label: &str) -> u8 {
+    if label.contains("8") {
+        8
+    } else if label.contains("17") {
+        17
+    } else {
+        21
+    }
+}
+
+/// Filters JVM arguments for the selected Java major version.
+/// - Always removes `-XX:+AlwaysPreTouch` (Deneb dynamic heap policy).
+/// - For Java 8, removes Java 9+ options that would abort HotSpot 8 with `Unrecognized VM option`
+///   and ensures `-XX:+UnlockExperimentalVMOptions` precedes experimental G1GC options.
+pub fn filter_jvm_args_for_java(jvm_args: &[String], java_major: u8) -> Vec<String> {
+    let mut filtered: Vec<String> = jvm_args
+        .iter()
+        .filter(|arg| {
+            let s = arg.trim();
+            if s.is_empty() || s == "-XX:+AlwaysPreTouch" {
+                return false;
+            }
+            if java_major == 8 {
+                let incompatible_java8 = s.starts_with("--add-opens")
+                    || s.starts_with("--add-exports")
+                    || s.starts_with("--add-modules")
+                    || s.starts_with("--enable-native-access")
+                    || s == "--enable-preview"
+                    || s.starts_with("-Xlog:")
+                    || s == "-XX:+UseZGC"
+                    || s == "-XX:+ZGenerational"
+                    || s == "-XX:+UseShenandoahGC"
+                    || s.starts_with("-XX:SoftMaxHeapSize")
+                    || s.starts_with("-XX:G1PeriodicGCInterval");
+                if incompatible_java8 {
+                    return false;
+                }
+            }
+            true
+        })
+        .cloned()
+        .collect();
+
+    if java_major == 8 {
+        let uses_experimental_g1 = filtered.iter().any(|s| {
+            s.starts_with("-XX:G1NewSizePercent")
+                || s.starts_with("-XX:G1MaxNewSizePercent")
+                || s.starts_with("-XX:G1MixedGCLiveThresholdPercent")
+        });
+        if uses_experimental_g1 {
+            let unlock_flag = "-XX:+UnlockExperimentalVMOptions";
+            let unlock_pos = filtered.iter().position(|s| s == unlock_flag);
+            let first_exp_pos = filtered.iter().position(|s| {
+                s.starts_with("-XX:G1NewSizePercent")
+                    || s.starts_with("-XX:G1MaxNewSizePercent")
+                    || s.starts_with("-XX:G1MixedGCLiveThresholdPercent")
+            });
+            match (unlock_pos, first_exp_pos) {
+                (None, Some(exp_idx)) => {
+                    filtered.insert(exp_idx, unlock_flag.to_string());
+                }
+                (Some(u_idx), Some(exp_idx)) if u_idx > exp_idx => {
+                    let item = filtered.remove(u_idx);
+                    filtered.insert(exp_idx, item);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    filtered
+}
+
+/// Selects Temurin 8 for MC 1.14–1.16.x, Temurin 17 for MC 1.17–1.20.4,
+/// and Temurin 21 for MC >= 1.20.5.
 pub fn select_java_for_mc<'a>(
     mc_version: Option<&str>,
     cfg: &'a MinecraftConfig,
 ) -> (&'a Path, &'static str) {
     if let Some(ver_str) = mc_version {
         if let Some(tuple) = parse_mc_version_tuple(ver_str) {
-            if tuple < (1, 20, 5) {
+            if tuple < (1, 17, 0) {
+                return (cfg.java_8_bin.as_path(), "Temurin 8 JRE");
+            } else if tuple < (1, 20, 5) {
                 return (cfg.java_17_bin.as_path(), "Temurin 17 JRE");
             } else {
                 return (cfg.java_21_bin.as_path(), "Temurin 21 JRE");
@@ -1195,6 +1277,7 @@ mod tests {
         MinecraftConfig {
             data_dir: PathBuf::from("/tmp/deneb-test/server"),
             backups_dir: PathBuf::from("/tmp/deneb-test/backups"),
+            java_8_bin: PathBuf::from("/opt/temurin-8-jre/bin/java"),
             java_17_bin: PathBuf::from("/opt/temurin-17-jre/bin/java"),
             java_21_bin: PathBuf::from("/opt/temurin-21-jre/bin/java"),
             memory: "auto".to_string(),
@@ -1203,6 +1286,31 @@ mod tests {
             auto_restart_interval_minutes: 360,
             jvm_args: default_jvm_args(),
         }
+    }
+
+    #[test]
+    fn test_java_8_jvm_flags_filtering() {
+        let mut args = default_jvm_args();
+        args.push("-XX:+AlwaysPreTouch".to_string());
+        args.push("--add-modules=jdk.incubator.vector".to_string());
+        args.push("-Xlog:gc*:file=gc.log".to_string());
+        args.push("-XX:+UseZGC".to_string());
+
+        let j8_args = filter_jvm_args_for_java(&args, 8);
+        assert!(!j8_args.iter().any(|a| a == "-XX:+AlwaysPreTouch"));
+        assert!(!j8_args.iter().any(|a| a.starts_with("--add-modules")));
+        assert!(!j8_args.iter().any(|a| a.starts_with("-Xlog:")));
+        assert!(!j8_args.iter().any(|a| a == "-XX:+UseZGC"));
+
+        let unlock_idx = j8_args
+            .iter()
+            .position(|a| a == "-XX:+UnlockExperimentalVMOptions")
+            .expect("UnlockExperimentalVMOptions should be present");
+        let new_size_idx = j8_args
+            .iter()
+            .position(|a| a.starts_with("-XX:G1NewSizePercent"))
+            .expect("G1NewSizePercent should be present");
+        assert!(unlock_idx < new_size_idx);
     }
 
     #[test]
@@ -1227,6 +1335,26 @@ mod tests {
     fn test_java_version_selection() {
         let cfg = test_mc_cfg();
 
+        assert_eq!(
+            select_java_for_mc(Some("1.14"), &cfg).0,
+            Path::new("/opt/temurin-8-jre/bin/java")
+        );
+        assert_eq!(
+            select_java_for_mc(Some("1.14.4"), &cfg).0,
+            Path::new("/opt/temurin-8-jre/bin/java")
+        );
+        assert_eq!(
+            select_java_for_mc(Some("1.15.2"), &cfg).0,
+            Path::new("/opt/temurin-8-jre/bin/java")
+        );
+        assert_eq!(
+            select_java_for_mc(Some("1.16.5"), &cfg).0,
+            Path::new("/opt/temurin-8-jre/bin/java")
+        );
+        assert_eq!(
+            select_java_for_mc(Some("1.17"), &cfg).0,
+            Path::new("/opt/temurin-17-jre/bin/java")
+        );
         assert_eq!(
             select_java_for_mc(Some("1.17.1"), &cfg).0,
             Path::new("/opt/temurin-17-jre/bin/java")

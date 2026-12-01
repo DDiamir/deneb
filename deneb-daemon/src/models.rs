@@ -76,6 +76,7 @@ pub struct DaemonConfigResponse {
     pub total_ram_mb: u64,
     pub data_dir: String,
     pub backups_dir: String,
+    pub java_8_bin: String,
     pub java_17_bin: String,
     pub java_21_bin: String,
     pub ftp_user: String,
@@ -88,7 +89,11 @@ pub struct UpdateDaemonConfigRequest {
     pub memory: String,
     pub data_dir: String,
     pub backups_dir: String,
+    #[serde(default, alias = "java8_path")]
+    pub java_8_bin: Option<String>,
+    #[serde(alias = "java17_path")]
     pub java_17_bin: String,
+    #[serde(alias = "java21_path")]
     pub java_21_bin: String,
     pub ftp_user: String,
     #[serde(default)]

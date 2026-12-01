@@ -4,7 +4,7 @@
 
 # Deneb
 
-**Deneb** es un panel de control nativo, rápido y ligero para administrar servidores de **Minecraft Java Edition (Fabric)** en Linux de forma remota.
+**Deneb** es un panel de control nativo, rápido y ligero para administrar servidores de **Minecraft Java Edition (Fabric 1.14+)** en Linux de forma remota.
 
 ---
 
@@ -18,7 +18,7 @@ Deneb separa por completo la ejecución del servidor de la interfaz gráfica med
 │                                     │      Conexión dual automática (800 ms)        │                                     │
 │   deneb-ui (Tauri v2 + TypeScript)  │      • Principal: LAN (192.168.1.100)         │   deneb-daemon (Rust / Axum)        │
 │   • Selector de perfiles            │      • Secundario: VPN (100.64.0.10)          │   • Subproceso Java nativo (nogui)  │
-│   • Consola en vivo y telemetría    │                                               │   • Auto Temurin JRE 17 / 21        │
+│   • Consola en vivo y telemetría    │                                               │   • Auto Temurin JRE 8 / 17 / 21    │
 │   • Jugadores, Mods y Properties    │                                               │   • Instancias aisladas (~/deneb…)  │
 │   • Instalador Fabric y Modo FTP    │                                               │   • vsftpd bajo demanda             │
 │   • FileZilla para transferencias   │                                               │                                     │
@@ -35,7 +35,7 @@ Deneb separa por completo la ejecución del servidor de la interfaz gráfica med
 
 - **Soporte multi-servidor y multi-instancia:** Administra múltiples servidores (en distintas máquinas o varias instancias aisladas en el mismo PC Servidor) y cambia entre ellos al instante desde el selector de perfiles en la barra superior de `deneb-ui`.
 - **RAM dinámica y autoajustada:** Arranca Java con `-Xms2G -Xmx<límite>` (sin `-XX:+AlwaysPreTouch` para no reservar toda la memoria en vacío) y calcula por defecto un límite seguro equivalente a ~70 % de la RAM física del servidor.
-- **Selección automática de Java 17 / Java 21:** Detecta la versión de Minecraft del JAR de Fabric instalado y elige automáticamente **Eclipse Temurin 17** (`< 1.20.5`) o **Eclipse Temurin 21** (`>= 1.20.5`).
+- **Selección automática de Java 8 / Java 17 / Java 21 (Minecraft Fabric 1.14+):** Detecta la versión de Minecraft del JAR de Fabric instalado y elige automáticamente **Eclipse Temurin 8** (`1.14` – `1.16.5`), **Eclipse Temurin 17** (`1.17` – `1.20.4`) o **Eclipse Temurin 21** (`1.20.5+`), ajustando los flags de la JVM para garantizar compatibilidad total en cada versión.
 - **Consola y telemetría en tiempo real:** Streaming por WebSocket con colores por nivel (`INFO`, `WARN`, `ERROR`), historial de comandos (`↑`/`↓`) y métricas cada 2 segundos (CPU del host, RAM total/usada del host, RAM RSS exacta del proceso Java y uptime).
 - **Gestión completa desde la interfaz:** Instalador y actualizador oficial de **Fabric** (con backup comprimido `.tar.gz` automático de `world/` en la carpeta de backups de cada instancia, por defecto `~/deneb/backups`), gestión de mods `.jar` (activar/desactivar, subir, eliminar), editor de `server.properties` (preservando comentarios) y control de jugadores (`online`, `whitelist.json`, `ops.json`, `kick`).
 - **Conexión dual automática (LAN + VPN):** Permite configurar un endpoint principal (red local) y un endpoint secundario opcional (VPN como Tailscale o dominio). Al abrir la app, consulta ambos en paralelo con timeout de **800 ms** y conecta al primero que responda.
@@ -49,19 +49,23 @@ Deneb separa por completo la ejecución del servidor de la interfaz gráfica med
 ### En el PC Servidor (Linux x86_64 con `systemd`)
 
 - Cualquier distribución Linux moderna con `systemd` (Debian, Ubuntu, Arch/CachyOS, Fedora, etc.), `curl`, `tar` y acceso SSH (`openssh-server`).
-- **Eclipse Temurin JRE 17 y JRE 21** instalados en `/opt/temurin-17-jre` y `/opt/temurin-21-jre`.
+- **Eclipse Temurin JRE 8, JRE 17 y JRE 21** instalados en `/opt/temurin-8-jre`, `/opt/temurin-17-jre` y `/opt/temurin-21-jre` *(instalados automáticamente de forma idempotente por `deploy/deploy.sh` y `deploy/setup-server.sh` si faltan)*.
 - **`vsftpd` instalado y configurado** con regla mínima `sudoers` para habilitar el **Modo Mantenimiento (FTP)**.
 - **Rust (`cargo`)** si vas a compilar `deneb-daemon` directamente en el servidor *(opcional si despliegas un binario compilado desde el PC Cliente con `--binary`)*.
 
-#### A. Instalar Eclipse Temurin JRE 17 y JRE 21 en `/opt/` (Linux x86_64)
+#### A. Instalar Eclipse Temurin JRE 8, JRE 17 y JRE 21 en `/opt/` (manual opcional)
 
-Ejecuta estos comandos en el **PC Servidor** para descargar y extraer ambos runtimes oficiales desde la API de Adoptium:
+Los scripts `./deploy/deploy.sh` y `./deploy/setup-server.sh` detectan la arquitectura del servidor (`x64` / `aarch64`) e instalan automáticamente en `/opt/` cualquier runtime faltante (omitiendo la descarga si ya existe). Si prefieres instalarlos manualmente en el **PC Servidor** (Linux `x86_64`), ejecuta:
 
 ```bash
 # Crear directorios de destino
-sudo mkdir -p /opt/temurin-17-jre /opt/temurin-21-jre
+sudo mkdir -p /opt/temurin-8-jre /opt/temurin-17-jre /opt/temurin-21-jre
 
-# Descargar y extraer Eclipse Temurin JRE 17 (para Minecraft < 1.20.5)
+# Descargar y extraer Eclipse Temurin JRE 8 (para Minecraft 1.14 – 1.16.5)
+curl -fSL "https://api.adoptium.net/v3/binary/latest/8/ga/linux/x64/jre/hotspot/normal/eclipse" \
+  | sudo tar -xz --strip-components=1 -C /opt/temurin-8-jre
+
+# Descargar y extraer Eclipse Temurin JRE 17 (para Minecraft 1.17 – 1.20.4)
 curl -fSL "https://api.adoptium.net/v3/binary/latest/17/ga/linux/x64/jre/hotspot/normal/eclipse" \
   | sudo tar -xz --strip-components=1 -C /opt/temurin-17-jre
 
@@ -69,7 +73,8 @@ curl -fSL "https://api.adoptium.net/v3/binary/latest/17/ga/linux/x64/jre/hotspot
 curl -fSL "https://api.adoptium.net/v3/binary/latest/21/ga/linux/x64/jre/hotspot/normal/eclipse" \
   | sudo tar -xz --strip-components=1 -C /opt/temurin-21-jre
 
-# Verificar que ambos runtimes funcionan
+# Verificar que los tres runtimes funcionan
+/opt/temurin-8-jre/bin/java -version
 /opt/temurin-17-jre/bin/java -version
 /opt/temurin-21-jre/bin/java -version
 ```
@@ -256,7 +261,7 @@ update-desktop-database ~/.local/share/applications 2>/dev/null || true
    - Pega el **`auth_token`** generado en el Paso 2 y pulsa **Probar conexión** para verificar latencia y autenticación antes de hacer clic en **Guardar y Conectar**.
 
 2. **Preparar un servidor vacío 100 % desde la interfaz (sin terminal):**
-   - **Instalar Minecraft + Fabric:** Abre la pestaña **Versiones Fabric**, elige la versión de Minecraft y de Fabric Loader que prefieras y pulsa el botón de instalación. Deneb descargará el JAR autocontenido oficial en `~/deneb/server` (o en el directorio de la instancia seleccionada) y elegirá Java 17 o Java 21 de forma automática.
+   - **Instalar Minecraft + Fabric:** Abre la pestaña **Versiones Fabric**, elige la versión de Minecraft (desde **1.14** en adelante) y de Fabric Loader que prefieras y pulsa el botón de instalación. Deneb descargará el JAR autocontenido oficial en `~/deneb/server` (o en el directorio de la instancia seleccionada) y elegirá Java 8, Java 17 o Java 21 de forma automática.
    - **Aceptar el EULA con un clic:** Pulsa **Encender**. Si el directorio es nuevo y todavía no existe `eula=true` en `eula.txt`, Deneb te mostrará un diálogo para aceptar el EULA de Minecraft con un clic y continuar el arranque automáticamente.
    - **Transferir un mundo o modpack existente (Modo Mantenimiento FTP):** Si deseas subir un mundo previo o varios archivos pesados, pulsa **Modo Mantenimiento (FTP FileZilla)**, copia el host activo, puerto (`21`) y usuario que muestra la barra, conéctate desde **FileZilla** y entra en la carpeta de la instancia correspondiente (`deneb/server`, `deneb_2/server`, etc.). Al terminar, pulsa **Cerrar FTP y Encender Minecraft**.
    - **Ajustar RAM, rutas o reinicios automáticos:** Las rutas por defecto (`~/deneb/server` y `~/deneb/backups`) pertenecen a tu usuario y no requieren `sudo`, pero puedes personalizar el límite de RAM (`-Xmx`), mover los datos a otro disco, ajustar las rutas de Java o activar el **Reinicio Automático Programado** (con cuenta regresiva en el chat y `save-all` automático) en cualquier momento desde **Ajustes → Servidor (Daemon)**.
@@ -327,12 +332,13 @@ Si cambiaste `data_dir` desde **Ajustes → Servidor (Daemon)** a una ruta fuera
 
 ### Error al iniciar Minecraft por Java no encontrado o permisos de carpeta
 
-1. Verifica que ambos runtimes de Eclipse Temurin existen y son ejecutables:
+1. Verifica que los runtimes de Eclipse Temurin existen y son ejecutables:
    ```bash
+   /opt/temurin-8-jre/bin/java -version
    /opt/temurin-17-jre/bin/java -version
    /opt/temurin-21-jre/bin/java -version
    ```
-2. Comprueba que las rutas en `~/.config/deneb-daemon/config.toml` (`java_17_bin`, `java_21_bin`, `data_dir`, `backups_dir`) coinciden con tu sistema y que tu usuario tiene permisos de lectura y escritura sobre `~/deneb/server` y `~/deneb/backups`:
+2. Comprueba que las rutas en `~/.config/deneb-daemon/config.toml` (`java_8_bin`, `java_17_bin`, `java_21_bin`, `data_dir`, `backups_dir`) coinciden con tu sistema y que tu usuario tiene permisos de lectura y escritura sobre `~/deneb/server` y `~/deneb/backups`:
    ```bash
    ls -ld ~/deneb/server ~/deneb/backups
    # Si los directorios fueron creados con otro propietario:
