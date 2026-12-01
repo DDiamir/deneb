@@ -112,6 +112,98 @@ ensure_temurin_jres() {
   done
 }
 
+set_vsftpd_option() {
+  local conf_file="$1"
+  local key="$2"
+  local val="$3"
+  if sudo grep -Eq "^[[:space:]]*${key}=" "${conf_file}"; then
+    sudo sed -i -E "s|^[[:space:]]*${key}=.*|${key}=${val}|" "${conf_file}"
+  else
+    printf '%s=%s\n' "${key}" "${val}" | sudo tee -a "${conf_file}" >/dev/null
+  fi
+}
+
+configure_vsftpd_and_sudoers() {
+  local server_dir="$1"
+  local ftp_user="${USER:-$(id -un)}"
+  local vsftpd_conf="/etc/vsftpd.conf"
+  local sudoers_file="/etc/sudoers.d/deneb-ftp"
+  local tmp_sudoers=""
+
+  echo "==> Configurando Modo Mantenimiento (vsftpd y sudoers)..."
+
+  if ! command -v vsftpd >/dev/null 2>&1 && [[ ! -x /usr/sbin/vsftpd ]] && [[ ! -x /usr/bin/vsftpd ]]; then
+    echo "    vsftpd no detectado; intentando instalación automática..."
+    if command -v apt-get >/dev/null 2>&1; then
+      sudo apt-get update && sudo apt-get install -y vsftpd
+    elif command -v pacman >/dev/null 2>&1; then
+      sudo pacman -S --needed --noconfirm vsftpd
+    elif command -v dnf >/dev/null 2>&1; then
+      sudo dnf install -y vsftpd
+    else
+      echo "Advertencia: no se pudo instalar vsftpd automáticamente. Instálalo manualmente para usar Modo Mantenimiento (FTP)." >&2
+      return 0
+    fi
+    sudo systemctl disable --now vsftpd 2>/dev/null || true
+  fi
+
+  if [[ ! -f "${vsftpd_conf}" ]] && [[ -f /etc/vsftpd/vsftpd.conf ]]; then
+    vsftpd_conf="/etc/vsftpd/vsftpd.conf"
+  fi
+
+  local desired_root="${server_dir}"
+  if [[ "${NEW_INSTANCE}" == "true" ]] && [[ -f "${vsftpd_conf}" ]] && sudo grep -Eq "^[[:space:]]*local_root=${HOME}[[:space:]]*$" "${vsftpd_conf}"; then
+    desired_root="${HOME}"
+  fi
+
+  if [[ ! -f "${vsftpd_conf}" ]]; then
+    printf '%s\n' \
+      'listen=YES' \
+      'listen_ipv6=NO' \
+      'anonymous_enable=NO' \
+      'local_enable=YES' \
+      'write_enable=YES' \
+      'local_umask=022' \
+      'chroot_local_user=YES' \
+      'allow_writeable_chroot=YES' \
+      "local_root=${desired_root}" \
+      | sudo tee "${vsftpd_conf}" >/dev/null
+  else
+    set_vsftpd_option "${vsftpd_conf}" "listen" "YES"
+    set_vsftpd_option "${vsftpd_conf}" "listen_ipv6" "NO"
+    set_vsftpd_option "${vsftpd_conf}" "anonymous_enable" "NO"
+    set_vsftpd_option "${vsftpd_conf}" "local_enable" "YES"
+    set_vsftpd_option "${vsftpd_conf}" "write_enable" "YES"
+    set_vsftpd_option "${vsftpd_conf}" "local_umask" "022"
+    set_vsftpd_option "${vsftpd_conf}" "chroot_local_user" "YES"
+    set_vsftpd_option "${vsftpd_conf}" "allow_writeable_chroot" "YES"
+    set_vsftpd_option "${vsftpd_conf}" "local_root" "${desired_root}"
+  fi
+
+  echo "    ${vsftpd_conf} actualizado (local_root=${desired_root})."
+
+  if sudo systemctl is-active --quiet vsftpd 2>/dev/null; then
+    echo "    vsftpd estaba activo; reiniciando para aplicar la configuración..."
+    sudo systemctl restart vsftpd
+  fi
+
+  tmp_sudoers="$(mktemp)"
+  printf '%s\n' \
+    "${ftp_user} ALL=(root) NOPASSWD: /usr/bin/systemctl start vsftpd, /usr/bin/systemctl stop vsftpd" \
+    > "${tmp_sudoers}"
+  chmod 0440 "${tmp_sudoers}"
+  if sudo visudo -cf "${tmp_sudoers}" >/dev/null; then
+    sudo install -m 0440 -o root -g root "${tmp_sudoers}" "${sudoers_file}"
+    rm -f "${tmp_sudoers}"
+    sudo visudo -cf "${sudoers_file}"
+    echo "    Regla sudoers verificada en ${sudoers_file} (0440)."
+  else
+    rm -f "${tmp_sudoers}"
+    echo "Error: falló la validación de sintaxis con visudo para ${sudoers_file}." >&2
+    return 1
+  fi
+}
+
 ensure_temurin_jres
 
 echo "==> Compilando deneb-daemon (--release)..."
@@ -151,6 +243,9 @@ fi
 
 echo "==> Preparando instancia '${INSTANCE_NAME}' (puerto ${PORT})..."
 mkdir -p "${DATA_DIR}" "${DATA_DIR}/mods" "${BACKUPS_DIR}"
+
+SERVER_DIR="${DATA_DIR}"
+configure_vsftpd_and_sudoers "${SERVER_DIR}"
 
 CONFIG_CREATED=false
 if [[ ! -f "${CONFIG_FILE}" ]]; then

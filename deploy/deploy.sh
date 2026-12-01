@@ -335,3 +335,45 @@ if [[ "${NEW_INSTANCE}" == "true" ]]; then
   echo "y asignar un server-port distinto en server.properties (ej. $((25565 + PORT - 8765)))."
 fi
 REMOTE_SCRIPT
+
+echo ""
+echo "==> Verificando requisitos de Modo Mantenimiento (vsftpd y /etc/sudoers.d/deneb-ftp) en ${REMOTE}..."
+FTP_STATUS="$(ssh "${REMOTE}" '
+  has_vsftpd=0
+  if command -v vsftpd >/dev/null 2>&1 || [ -x /usr/sbin/vsftpd ] || [ -x /usr/bin/vsftpd ]; then
+    has_vsftpd=1
+  fi
+  has_sudoers=0
+  if [ -f /etc/sudoers.d/deneb-ftp ] || sudo -n test -f /etc/sudoers.d/deneb-ftp 2>/dev/null || \
+     (sudo -n -l /usr/bin/systemctl start vsftpd >/dev/null 2>&1 && sudo -n -l /usr/bin/systemctl stop vsftpd >/dev/null 2>&1); then
+    has_sudoers=1
+  fi
+  echo "${has_vsftpd}:${has_sudoers}"
+')"
+
+if [[ "${FTP_STATUS}" == "1:1" ]]; then
+  echo "    Modo Mantenimiento (FTP) listo: vsftpd y /etc/sudoers.d/deneb-ftp detectados."
+elif [[ "${FTP_STATUS}" == "1:0" ]]; then
+  echo "    vsftpd está instalado, pero falta /etc/sudoers.d/deneb-ftp. Creando regla sudoers (0440)..."
+  SUDOERS_CMD='set -euo pipefail
+FTP_USER="${USER:-$(id -un)}"
+TMP_FILE="$(mktemp)"
+printf "%s\n" "${FTP_USER} ALL=(root) NOPASSWD: /usr/bin/systemctl start vsftpd, /usr/bin/systemctl stop vsftpd" > "${TMP_FILE}"
+chmod 0440 "${TMP_FILE}"
+sudo visudo -cf "${TMP_FILE}" >/dev/null
+sudo install -m 0440 -o root -g root "${TMP_FILE}" /etc/sudoers.d/deneb-ftp
+rm -f "${TMP_FILE}"
+sudo visudo -cf /etc/sudoers.d/deneb-ftp'
+  if ssh -t "${REMOTE}" "bash -c $(printf '%q' "${SUDOERS_CMD}")"; then
+    echo "    Regla /etc/sudoers.d/deneb-ftp creada y validada correctamente."
+    echo "    Nota: si cambiaste la ruta del servidor o vsftpd tenía otra configuración, ejecuta ./deploy/setup-server.sh en el servidor para asegurar local_root."
+  else
+    echo "AVISO: no se pudo crear /etc/sudoers.d/deneb-ftp automáticamente." >&2
+    echo "       Para habilitar el Modo Mantenimiento (FTP), ejecuta ./deploy/setup-server.sh en el servidor." >&2
+  fi
+else
+  echo "AVISO: vsftpd no está instalado en ${REMOTE} (y/o falta /etc/sudoers.d/deneb-ftp)." >&2
+  echo "       El daemon y Minecraft funcionarán con normalidad, pero el Modo Mantenimiento (FTP)" >&2
+  echo "       aparecerá deshabilitado hasta ejecutar ./deploy/setup-server.sh en el servidor" >&2
+  echo "       (o instalar vsftpd y configurar /etc/sudoers.d/deneb-ftp según el README)." >&2
+fi

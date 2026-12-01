@@ -168,8 +168,13 @@ source "$HOME/.cargo/env"
 ### Paso 1 — Clonar el repositorio en el PC Cliente
 
 ```bash
-git clone https://github.com/DDiamir/deneb.git
-cd deneb
+# Por HTTPS
+git clone https://github.com/DDiamir/Deneb.git
+cd Deneb
+
+# O por SSH
+git clone git@github.com:DDiamir/Deneb.git
+cd Deneb
 ```
 
 ### Paso 2 — Instalar y arrancar `deneb-daemon` en el PC Servidor
@@ -225,7 +230,7 @@ npm install
 npm run tauri build
 ```
 
-Copia el binario compilado y el icono a tus directorios de usuario y crea el lanzador `.desktop`:
+Copia el binario compilado y el icono a tus directorios de usuario y crea el lanzador `.desktop` (compatible con `bash`, `zsh` y `fish`):
 
 ```bash
 mkdir -p ~/.local/bin ~/.local/share/applications ~/.local/share/icons/hicolor/128x128/apps
@@ -235,17 +240,17 @@ chmod +x ~/.local/bin/deneb-ui
 
 cp src-tauri/icons/128x128.png ~/.local/share/icons/hicolor/128x128/apps/deneb.png
 
-cat <<EOF > ~/.local/share/applications/deneb.desktop
-[Desktop Entry]
-Name=Deneb
-Comment=Panel de control remoto para servidores Minecraft Fabric
-Exec=$HOME/.local/bin/deneb-ui
-Icon=deneb
-Terminal=false
-Type=Application
-Categories=Game;Utility;System;
-StartupWMClass=deneb-ui
-EOF
+printf '%s\n' \
+  '[Desktop Entry]' \
+  'Name=Deneb' \
+  'Comment=Panel de control remoto para servidores Minecraft Fabric' \
+  "Exec=$HOME/.local/bin/deneb-ui" \
+  'Icon=deneb' \
+  'Terminal=false' \
+  'Type=Application' \
+  'Categories=Game;Utility;System;' \
+  'StartupWMClass=deneb-ui' \
+  > ~/.local/share/applications/deneb.desktop
 
 update-desktop-database ~/.local/share/applications 2>/dev/null || true
 ```
