@@ -576,6 +576,23 @@
               <input type="checkbox" id="daemon-auto-restart-backup" />
               Crear copia de seguridad antes de cada reinicio automático
             </label>
+
+            <div class="form-group daemon-max-backups-group">
+              <label for="daemon-max-backups">Máximo de copias de seguridad</label>
+              <input
+                type="number"
+                id="daemon-max-backups"
+                class="input"
+                min="1"
+                max="50"
+                step="1"
+                value="2"
+                required
+              />
+              <small class="muted-text">
+                Cantidad máxima de copias <code>.tar.gz</code> conservadas en <code>backups_dir</code> (mínimo 1, máximo 50). Si reduces este valor, se eliminarán de inmediato las copias más antiguas sobrantes.
+              </small>
+            </div>
           </div>
 
           <div class="modal-actions">
@@ -594,11 +611,12 @@
         <div class="modal-header">
           <div class="modal-title-group">
             <h3>Restaurar Copia de Seguridad</h3>
+            <span class="backups-usage-badge" id="backups-usage-badge">0 de 2 backups permitidas</span>
           </div>
           <button class="btn-icon" id="btn-close-backups">&times;</button>
         </div>
         <p class="muted-text">
-          Copias almacenadas en el servidor (máximo 2; la más reciente aparece primero). Solo incluye <code>mods/</code>, <code>world/</code>, <code>usercache.json</code>, <code>ops.json</code>, <code>server.properties</code> y <code>whitelist.json</code>.
+          Copias almacenadas en el servidor (la más reciente aparece primero; el límite máximo se configura en Ajustes → Servidor). Solo incluye <code>mods/</code>, <code>world/</code>, <code>usercache.json</code>, <code>ops.json</code>, <code>server.properties</code> y <code>whitelist.json</code>.
         </p>
         <div id="backups-modal-lock-note" class="alert-box hidden">
           Restauración bloqueada: debes iniciar el servidor al menos una vez antes de poder restaurar otro backup.
@@ -617,7 +635,7 @@
         <div class="modal-header">
           <h3>Advertencia de Retención de Backups</h3>
         </div>
-        <p class="modal-body-text">
+        <p class="modal-body-text" id="auto-backup-warn-body">
           Deneb conserva como máximo <strong>2 copias de seguridad</strong> en todo momento. Si activas esta opción, los reinicios automáticos frecuentes crearán backups nuevos de forma periódica y sobrescribirán o eliminarán automáticamente las únicas 2 copias disponibles.
         </p>
         <div class="modal-actions">

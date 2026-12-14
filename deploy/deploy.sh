@@ -239,6 +239,7 @@ stop_timeout_secs = 45
 auto_restart_enabled = false
 auto_restart_interval_minutes = 360
 auto_restart_backup = false
+max_backups = 2
 jvm_args = [
   "-XX:+UseG1GC",
   "-XX:+ParallelRefProcEnabled",

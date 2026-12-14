@@ -82,6 +82,7 @@ pub struct StatusResponse {
     pub auto_restart_enabled: bool,
     pub auto_restart_interval_minutes: u64,
     pub auto_restart_backup: bool,
+    pub max_backups: usize,
     pub next_auto_restart_at: Option<u64>,
     pub restore_locked: bool,
 }
@@ -100,6 +101,7 @@ pub struct DaemonConfigResponse {
     pub auto_restart_enabled: bool,
     pub auto_restart_interval_minutes: u64,
     pub auto_restart_backup: bool,
+    pub max_backups: usize,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -120,6 +122,8 @@ pub struct UpdateDaemonConfigRequest {
     pub auto_restart_interval_minutes: Option<u64>,
     #[serde(default)]
     pub auto_restart_backup: Option<bool>,
+    #[serde(default)]
+    pub max_backups: Option<usize>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -140,6 +144,7 @@ pub enum WsEvent {
         auto_restart_enabled: bool,
         auto_restart_interval_minutes: u64,
         auto_restart_backup: bool,
+        max_backups: usize,
         next_auto_restart_at: Option<u64>,
         restore_locked: bool,
         console_history: Vec<ConsoleLine>,
@@ -159,6 +164,7 @@ pub enum WsEvent {
         auto_restart_enabled: bool,
         auto_restart_interval_minutes: u64,
         auto_restart_backup: bool,
+        max_backups: usize,
         next_auto_restart_at: Option<u64>,
         restore_locked: bool,
     },

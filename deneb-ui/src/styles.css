@@ -1266,6 +1266,25 @@ select.server-select {
   color: var(--text);
 }
 
+.daemon-max-backups-group {
+  margin-top: 4px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.backups-usage-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #cbd5e1;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid var(--border-strong);
+  white-space: nowrap;
+}
+
 /* Additional Power & Backup Button Variants */
 .btn-danger-outline {
   background: rgba(239, 68, 68, 0.08);

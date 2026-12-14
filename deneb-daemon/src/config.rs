@@ -9,6 +9,9 @@ pub const MIN_MEMORY_MB: u64 = 2048;
 pub const MIN_AUTO_RESTART_MINUTES: u64 = 2;
 pub const MAX_AUTO_RESTART_MINUTES: u64 = 525_600; // 1 año
 pub const DEFAULT_AUTO_RESTART_MINUTES: u64 = 360; // 6 horas
+pub const MIN_MAX_BACKUPS: usize = 1;
+pub const DEFAULT_MAX_BACKUPS: usize = 2;
+pub const MAX_MAX_BACKUPS: usize = 50;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppConfig {
@@ -49,6 +52,8 @@ pub struct MinecraftConfig {
     pub auto_restart_interval_minutes: u64,
     #[serde(default)]
     pub auto_restart_backup: bool,
+    #[serde(default = "default_max_backups")]
+    pub max_backups: usize,
     #[serde(default = "default_jvm_args")]
     pub jvm_args: Vec<String>,
 }
@@ -141,6 +146,10 @@ fn default_stop_timeout() -> u64 {
 
 fn default_auto_restart_interval_minutes() -> u64 {
     DEFAULT_AUTO_RESTART_MINUTES
+}
+
+fn default_max_backups() -> usize {
+    DEFAULT_MAX_BACKUPS
 }
 
 fn default_ftp_service() -> String {
@@ -277,6 +286,18 @@ pub fn compute_next_restart_timestamp(now_unix_secs: u64, interval_minutes: u64)
     now_unix_secs.saturating_add(interval_minutes.saturating_mul(60))
 }
 
+/// Validates maximum retained backups setting (between 1 and 50).
+pub fn validate_max_backups(value: usize) -> Result<usize> {
+    if !(MIN_MAX_BACKUPS..=MAX_MAX_BACKUPS).contains(&value) {
+        bail!(
+            "El máximo de copias de seguridad (max_backups) debe estar entre {} y {}.",
+            MIN_MAX_BACKUPS,
+            MAX_MAX_BACKUPS
+        );
+    }
+    Ok(value)
+}
+
 impl AppConfig {
     pub fn default_with_generated_token() -> Self {
         let mut bytes = [0u8; 24];
@@ -300,6 +321,7 @@ impl AppConfig {
                 auto_restart_enabled: false,
                 auto_restart_interval_minutes: default_auto_restart_interval_minutes(),
                 auto_restart_backup: false,
+                max_backups: default_max_backups(),
                 jvm_args: default_jvm_args(),
             },
             ftp: FtpConfig::default(),
@@ -509,10 +531,21 @@ backups_dir = "~/deneb/backups"
         assert!(!cfg.minecraft.auto_restart_enabled);
         assert_eq!(cfg.minecraft.auto_restart_interval_minutes, 360);
         assert!(!cfg.minecraft.auto_restart_backup);
+        assert_eq!(cfg.minecraft.max_backups, 2);
         assert_eq!(
             cfg.minecraft.java_8_bin,
             PathBuf::from("/opt/temurin-8-jre/bin/java")
         );
+    }
+
+    #[test]
+    fn test_validate_max_backups() {
+        assert!(validate_max_backups(0).is_err());
+        assert_eq!(validate_max_backups(1).unwrap(), 1);
+        assert_eq!(validate_max_backups(2).unwrap(), 2);
+        assert_eq!(validate_max_backups(10).unwrap(), 10);
+        assert_eq!(validate_max_backups(50).unwrap(), 50);
+        assert!(validate_max_backups(51).is_err());
     }
 
     #[test]

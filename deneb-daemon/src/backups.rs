@@ -9,7 +9,6 @@ use std::io;
 use std::path::{Component, Path, PathBuf};
 use tar::{Archive, Builder, EntryType};
 
-pub const MAX_BACKUPS: usize = 2;
 pub const BACKUP_DIRS: &[&str] = &["mods", "world"];
 pub const BACKUP_FILES: &[&str] = &[
     "usercache.json",
@@ -152,8 +151,12 @@ pub fn enforce_retention_limit(backups_dir: &Path, max_backups: usize) -> Result
 /// Creates a `.tar.gz` backup containing strictly:
 /// - directories: `mods/`, `world/`
 /// - files: `usercache.json`, `ops.json`, `server.properties`, `whitelist.json`
-/// Missing optional items are skipped without error, and retention is enforced (max 2 backups).
-pub fn create_backup_sync(data_dir: &Path, backups_dir: &Path) -> Result<BackupItem> {
+/// Missing optional items are skipped without error, and retention is enforced (up to `max_backups`).
+pub fn create_backup_sync(
+    data_dir: &Path,
+    backups_dir: &Path,
+    max_backups: usize,
+) -> Result<BackupItem> {
     if !data_dir.exists() {
         bail!(
             "El directorio del servidor no existe: {}",
@@ -200,7 +203,7 @@ pub fn create_backup_sync(data_dir: &Path, backups_dir: &Path) -> Result<BackupI
     fs::rename(&tmp_path, &final_path)
         .with_context(|| format!("No se pudo guardar backup {}", final_path.display()))?;
 
-    enforce_retention_limit(backups_dir, MAX_BACKUPS)?;
+    enforce_retention_limit(backups_dir, max_backups)?;
 
     let meta = fs::metadata(&final_path)
         .with_context(|| format!("No se pudo leer metadata de {}", final_path.display()))?;
@@ -429,7 +432,7 @@ mod tests {
         fs::write(&old2, b"old2").unwrap();
         std::thread::sleep(std::time::Duration::from_millis(20));
 
-        let created = create_backup_sync(&data_dir, &backups_dir).unwrap();
+        let created = create_backup_sync(&data_dir, &backups_dir, 2).unwrap();
         let listed = list_backups(&backups_dir).unwrap();
         assert_eq!(listed.len(), 2);
         assert_eq!(listed[0].filename, created.filename);
@@ -472,7 +475,7 @@ mod tests {
         fs::write(data_dir.join("server.properties"), b"motd=Original\n").unwrap();
         fs::write(data_dir.join("whitelist.json"), b"[{\"name\":\"Steve\"}]").unwrap();
 
-        let created = create_backup_sync(&data_dir, &backups_dir).unwrap();
+        let created = create_backup_sync(&data_dir, &backups_dir, 2).unwrap();
 
         // Mutate server state after backup
         fs::write(data_dir.join("mods/extra.jar"), b"extra").unwrap();
@@ -536,6 +539,42 @@ mod tests {
 
         assert!(restore_backup_sync(&data_dir, &backups_dir, bad_name).is_err());
         assert!(!is_restore_locked(&backups_dir));
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn test_custom_max_backups_and_immediate_prune() {
+        let root = make_temp_dir("backup-custom-retention");
+        let data_dir = root.join("server");
+        let backups_dir = root.join("backups");
+        fs::create_dir_all(&data_dir).unwrap();
+        fs::create_dir_all(&backups_dir).unwrap();
+        fs::write(data_dir.join("server.properties"), b"motd=Custom\n").unwrap();
+
+        let b1 = backups_dir.join("Backup_1_January_2026_10-00.tar.gz");
+        let b2 = backups_dir.join("Backup_2_January_2026_10-00.tar.gz");
+        let b3 = backups_dir.join("Backup_3_January_2026_10-00.tar.gz");
+        fs::write(&b1, b"b1").unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        fs::write(&b2, b"b2").unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        fs::write(&b3, b"b3").unwrap();
+
+        // Reducing limit from 3 -> 1 immediately deletes the 2 oldest backups
+        let pruned = enforce_retention_limit(&backups_dir, 1).unwrap();
+        assert_eq!(pruned.len(), 2);
+        assert!(!b1.exists());
+        assert!(!b2.exists());
+        assert!(b3.exists());
+
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        // Creating a new backup with max_backups = 1 keeps only the newly created backup
+        let created = create_backup_sync(&data_dir, &backups_dir, 1).unwrap();
+        let listed = list_backups(&backups_dir).unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].filename, created.filename);
+        assert!(!b3.exists());
 
         let _ = fs::remove_dir_all(&root);
     }

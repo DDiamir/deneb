@@ -1,7 +1,8 @@
 use crate::backups;
 use crate::config::{
     compute_next_restart_timestamp, expand_tilde, host_total_ram_mb, relative_to_home,
-    validate_auto_restart, validate_memory_setting, AppConfig, MinecraftConfig,
+    validate_auto_restart, validate_max_backups, validate_memory_setting, AppConfig,
+    MinecraftConfig,
 };
 use crate::ftp;
 use crate::models::{
@@ -201,6 +202,7 @@ impl ServerManager {
             auto_restart_enabled: cfg.minecraft.auto_restart_enabled,
             auto_restart_interval_minutes: cfg.minecraft.auto_restart_interval_minutes,
             auto_restart_backup: cfg.minecraft.auto_restart_backup,
+            max_backups: cfg.minecraft.max_backups,
             next_auto_restart_at,
             restore_locked: rt.restore_locked,
         }
@@ -237,6 +239,7 @@ impl ServerManager {
             auto_restart_enabled: cfg.minecraft.auto_restart_enabled,
             auto_restart_interval_minutes: cfg.minecraft.auto_restart_interval_minutes,
             auto_restart_backup: cfg.minecraft.auto_restart_backup,
+            max_backups: cfg.minecraft.max_backups,
             next_auto_restart_at,
             restore_locked: rt.restore_locked,
             console_history: rt.console_buffer.iter().cloned().collect(),
@@ -260,6 +263,7 @@ impl ServerManager {
             auto_restart_enabled: cfg.minecraft.auto_restart_enabled,
             auto_restart_interval_minutes: cfg.minecraft.auto_restart_interval_minutes,
             auto_restart_backup: cfg.minecraft.auto_restart_backup,
+            max_backups: cfg.minecraft.max_backups,
         }
     }
 
@@ -291,6 +295,7 @@ impl ServerManager {
         let mut updated = self.get_config().await;
         let prev_auto_enabled = updated.minecraft.auto_restart_enabled;
         let prev_auto_interval = updated.minecraft.auto_restart_interval_minutes;
+        let prev_max_backups = updated.minecraft.max_backups;
 
         let new_auto_enabled = req.auto_restart_enabled.unwrap_or(prev_auto_enabled);
         let new_auto_interval = req
@@ -298,6 +303,8 @@ impl ServerManager {
             .unwrap_or(prev_auto_interval);
         let validated_auto_interval =
             validate_auto_restart(new_auto_enabled, new_auto_interval)?;
+        let validated_max_backups =
+            validate_max_backups(req.max_backups.unwrap_or(prev_max_backups))?;
 
         updated.minecraft.memory = validated_memory;
         updated.minecraft.data_dir = expand_tilde(Path::new(data_dir_raw));
@@ -312,12 +319,14 @@ impl ServerManager {
         if let Some(auto_backup) = req.auto_restart_backup {
             updated.minecraft.auto_restart_backup = auto_backup;
         }
+        updated.minecraft.max_backups = validated_max_backups;
         if !ftp_user_raw.is_empty() {
             updated.ftp.ftp_user = ftp_user_raw.to_string();
         }
 
         updated.ensure_directories()?;
         updated.save_to(&self.config_path)?;
+        let updated_backups_dir = updated.minecraft.backups_dir.clone();
 
         {
             let mut guard = self.config.write().await;
@@ -326,6 +335,36 @@ impl ServerManager {
 
         if prev_auto_enabled != new_auto_enabled || prev_auto_interval != validated_auto_interval {
             self.recalculate_auto_restart_schedule().await;
+        }
+
+        // Prune immediately if existing backups exceed the newly configured limit
+        let needs_prune = tokio::task::spawn_blocking({
+            let dir = updated_backups_dir.clone();
+            move || backups::list_backups(&dir).map(|items| items.len() > validated_max_backups)
+        })
+        .await
+        .context("Error verificando copias de seguridad existentes")??;
+
+        if needs_prune {
+            let _guard = self.lifecycle_lock.lock().await;
+            let dir = updated_backups_dir.clone();
+            let pruned = tokio::task::spawn_blocking(move || {
+                backups::enforce_retention_limit(&dir, validated_max_backups)
+            })
+            .await
+            .context("Error aplicando retención inmediata de backups")??;
+            if !pruned.is_empty() {
+                self.push_system_message(
+                    "WARN",
+                    format!(
+                        "Límite de copias de seguridad reducido a {}: eliminadas {} copia(s) más antigua(s) ({}).",
+                        validated_max_backups,
+                        pruned.len(),
+                        pruned.join(", ")
+                    ),
+                )
+                .await;
+            }
         }
 
         self.refresh_ftp_available().await;
@@ -476,6 +515,7 @@ impl ServerManager {
             auto_restart_enabled: cfg.minecraft.auto_restart_enabled,
             auto_restart_interval_minutes: cfg.minecraft.auto_restart_interval_minutes,
             auto_restart_backup: cfg.minecraft.auto_restart_backup,
+            max_backups: cfg.minecraft.max_backups,
             next_auto_restart_at,
             restore_locked,
         });
@@ -786,6 +826,7 @@ impl ServerManager {
         let cfg = self.get_config().await;
         let data_dir = cfg.minecraft.data_dir.clone();
         let backups_dir = cfg.minecraft.backups_dir.clone();
+        let max_backups = cfg.minecraft.max_backups;
 
         self.push_system_message(
             "INFO",
@@ -794,7 +835,7 @@ impl ServerManager {
         .await;
 
         let item = tokio::task::spawn_blocking(move || {
-            backups::create_backup_sync(&data_dir, &backups_dir)
+            backups::create_backup_sync(&data_dir, &backups_dir, max_backups)
         })
         .await
         .context("Error en el hilo de compresión de copia de seguridad")??;
@@ -847,7 +888,7 @@ impl ServerManager {
         Ok(BackupsListResponse {
             backups,
             restore_locked,
-            max_backups: backups::MAX_BACKUPS,
+            max_backups: cfg.minecraft.max_backups,
         })
     }
 
@@ -1464,6 +1505,7 @@ mod tests {
             auto_restart_enabled: false,
             auto_restart_interval_minutes: 360,
             auto_restart_backup: false,
+            max_backups: 2,
             jvm_args: default_jvm_args(),
         }
     }

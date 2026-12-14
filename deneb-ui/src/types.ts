@@ -97,6 +97,7 @@ export interface StatusResponse {
   auto_restart_enabled: boolean;
   auto_restart_interval_minutes: number;
   auto_restart_backup: boolean;
+  max_backups: number;
   next_auto_restart_at: number | null;
   restore_locked: boolean;
 }
@@ -114,6 +115,7 @@ export interface DaemonConfigResponse {
   auto_restart_enabled: boolean;
   auto_restart_interval_minutes: number;
   auto_restart_backup: boolean;
+  max_backups: number;
 }
 
 export interface UpdateDaemonConfigRequest {
@@ -127,6 +129,7 @@ export interface UpdateDaemonConfigRequest {
   auto_restart_enabled: boolean;
   auto_restart_interval_minutes: number;
   auto_restart_backup: boolean;
+  max_backups?: number;
 }
 
 export type WsEvent =
@@ -146,6 +149,7 @@ export type WsEvent =
       auto_restart_enabled: boolean;
       auto_restart_interval_minutes: number;
       auto_restart_backup: boolean;
+      max_backups: number;
       next_auto_restart_at: number | null;
       restore_locked: boolean;
       console_history: ConsoleLine[];
@@ -167,6 +171,7 @@ export type WsEvent =
       auto_restart_enabled: boolean;
       auto_restart_interval_minutes: number;
       auto_restart_backup: boolean;
+      max_backups: number;
       next_auto_restart_at: number | null;
       restore_locked: boolean;
     }

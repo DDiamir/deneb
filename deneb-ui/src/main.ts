@@ -47,6 +47,7 @@ interface AppState {
   autoRestartEnabled: boolean;
   autoRestartIntervalMinutes: number;
   autoRestartBackup: boolean;
+  maxBackups: number;
   nextAutoRestartAt: number | null;
   restoreLocked: boolean;
   backups: BackupItem[];
@@ -84,6 +85,7 @@ const state: AppState = {
   autoRestartEnabled: false,
   autoRestartIntervalMinutes: 360,
   autoRestartBackup: false,
+  maxBackups: 2,
   nextAutoRestartAt: null,
   restoreLocked: false,
   backups: [],
@@ -872,6 +874,7 @@ function resetServerRuntimeView(): void {
   state.autoRestartEnabled = false;
   state.autoRestartIntervalMinutes = 360;
   state.autoRestartBackup = false;
+  state.maxBackups = 2;
   state.nextAutoRestartAt = null;
   state.restoreLocked = false;
   state.backups = [];
@@ -987,6 +990,7 @@ function handleWsEvent(ev: WsEvent): void {
       state.autoRestartEnabled = ev.auto_restart_enabled;
       state.autoRestartIntervalMinutes = ev.auto_restart_interval_minutes;
       state.autoRestartBackup = ev.auto_restart_backup;
+      state.maxBackups = ev.max_backups;
       state.nextAutoRestartAt = ev.next_auto_restart_at;
       state.restoreLocked = ev.restore_locked;
       state.players.online = ev.online_players;
@@ -1011,6 +1015,7 @@ function handleWsEvent(ev: WsEvent): void {
       state.autoRestartEnabled = ev.auto_restart_enabled;
       state.autoRestartIntervalMinutes = ev.auto_restart_interval_minutes;
       state.autoRestartBackup = ev.auto_restart_backup;
+      state.maxBackups = ev.max_backups;
       state.nextAutoRestartAt = ev.next_auto_restart_at;
       state.restoreLocked = ev.restore_locked;
       renderStatusAndControls();
@@ -1048,6 +1053,7 @@ async function refreshAllAuxiliaryTabs(): Promise<void> {
     state.autoRestartEnabled = status.auto_restart_enabled;
     state.autoRestartIntervalMinutes = status.auto_restart_interval_minutes;
     state.autoRestartBackup = status.auto_restart_backup;
+    state.maxBackups = status.max_backups;
     state.nextAutoRestartAt = status.next_auto_restart_at;
     state.restoreLocked = status.restore_locked;
     state.players = players;
@@ -1213,7 +1219,11 @@ function syncAutoRestartControlsDisabled(formEnabled: boolean): void {
   backupCb.disabled = subDisabled;
 }
 
-async function populateDaemonConfigForm(): Promise<void> {
+function populateDaemonConfigForm(): Promise<void> {
+  return populateDaemonConfigFormImpl();
+}
+
+async function populateDaemonConfigFormImpl(): Promise<void> {
   const disconnectedBox = $("daemon-config-disconnected");
   const saveBtn = $<HTMLButtonElement>("btn-save-daemon-cfg");
   const inputs = [
@@ -1224,6 +1234,7 @@ async function populateDaemonConfigForm(): Promise<void> {
     "daemon-java17",
     "daemon-java21",
     "daemon-ftp-user",
+    "daemon-max-backups",
   ].map((id) => $<HTMLInputElement>(id));
 
   if (!state.client) {
@@ -1244,6 +1255,7 @@ async function populateDaemonConfigForm(): Promise<void> {
     const cfg = await state.client.getDaemonConfig();
     state.daemonConfig = cfg;
     state.totalRamMb = cfg.total_ram_mb;
+    state.maxBackups = cfg.max_backups;
 
     $<HTMLInputElement>("daemon-memory").value = cfg.memory;
     $<HTMLInputElement>("daemon-data-dir").value = cfg.data_dir;
@@ -1252,6 +1264,7 @@ async function populateDaemonConfigForm(): Promise<void> {
     $<HTMLInputElement>("daemon-java17").value = cfg.java_17_bin;
     $<HTMLInputElement>("daemon-java21").value = cfg.java_21_bin;
     $<HTMLInputElement>("daemon-ftp-user").value = cfg.ftp_user;
+    $<HTMLInputElement>("daemon-max-backups").value = String(cfg.max_backups);
     applyAutoRestartToForm(
       cfg.auto_restart_enabled,
       cfg.auto_restart_interval_minutes,
@@ -1342,11 +1355,34 @@ function closeAutoRestartBackupWarning(confirmed: boolean): void {
   }
 }
 
+function getCurrentBackupLimitForWarning(): number {
+  const inp = document.getElementById("daemon-max-backups") as HTMLInputElement | null;
+  const parsed = inp ? Number(inp.value) : NaN;
+  if (Number.isInteger(parsed) && parsed >= 1 && parsed <= 50) {
+    return parsed;
+  }
+  return state.maxBackups > 0 ? state.maxBackups : 2;
+}
+
 function askAutoRestartBackupConfirmation(): Promise<boolean> {
   if (autoRestartBackupCountdownTimer !== null) {
     window.clearInterval(autoRestartBackupCountdownTimer);
     autoRestartBackupCountdownTimer = null;
   }
+
+  const limit = getCurrentBackupLimitForWarning();
+  const warnBody = $("auto-backup-warn-body");
+  warnBody.textContent = "";
+  const lead = document.createTextNode("Deneb conserva como máximo ");
+  const strong = document.createElement("strong");
+  strong.textContent =
+    limit === 1 ? "1 copia de seguridad" : `${limit} copias de seguridad`;
+  const tail = document.createTextNode(
+    limit === 1
+      ? " en todo momento. Si activas esta opción, los reinicios automáticos frecuentes crearán backups nuevos de forma periódica y sobrescribirán o eliminarán automáticamente la única copia disponible."
+      : ` en todo momento. Si activas esta opción, los reinicios automáticos frecuentes crearán backups nuevos de forma periódica y sobrescribirán o eliminarán automáticamente las únicas ${limit} copias disponibles.`,
+  );
+  warnBody.append(lead, strong, tail);
 
   let remaining = 5;
   const confirmBtn = $<HTMLButtonElement>("btn-auto-backup-confirm");
@@ -1390,6 +1426,11 @@ function renderBackupsList(): void {
   const container = $("backups-list");
   const lockNote = $("backups-modal-lock-note");
   lockNote.classList.toggle("hidden", !state.restoreLocked);
+
+  const usageBadge = $("backups-usage-badge");
+  const count = state.backups.length;
+  const max = state.maxBackups > 0 ? state.maxBackups : 2;
+  usageBadge.textContent = `${count} de ${max} ${max === 1 ? "backup permitida" : "backups permitidas"}`;
 
   container.innerHTML = "";
   if (state.backups.length === 0) {
@@ -1487,6 +1528,7 @@ async function loadBackupsModalData(): Promise<void> {
     const res = await state.client.listBackups();
     state.backups = res.backups;
     state.restoreLocked = res.restore_locked;
+    state.maxBackups = res.max_backups;
     renderStatusAndControls();
     renderBackupsList();
   } catch (e) {
@@ -1691,9 +1733,15 @@ function wireEvents(): void {
   // Save Daemon Config (PUT /api/config)
   $("daemon-config-form").addEventListener("submit", async (e) => {
     e.preventDefault();
+    if (!state.client) {
+      showToast("Sin conexión con deneb-daemon", "error");
+      return;
+    }
+
     const autoEnabled = $<HTMLInputElement>("daemon-auto-restart-enabled").checked;
     const autoMinutes = readAutoRestartIntervalMinutes();
     const autoBackup = $<HTMLInputElement>("daemon-auto-restart-backup").checked;
+    const maxBackupsRaw = Number($<HTMLInputElement>("daemon-max-backups").value);
 
     if (autoEnabled && autoMinutes < 2) {
       showToast(
@@ -1701,6 +1749,37 @@ function wireEvents(): void {
         "error",
       );
       return;
+    }
+
+    if (!Number.isInteger(maxBackupsRaw) || maxBackupsRaw < 1 || maxBackupsRaw > 50) {
+      showToast(
+        "El máximo de copias de seguridad debe ser un número entero entre 1 y 50.",
+        "error",
+      );
+      return;
+    }
+
+    let surplus = 0;
+    try {
+      const currentBackups = await state.client.listBackups();
+      state.backups = currentBackups.backups;
+      state.maxBackups = currentBackups.max_backups;
+      surplus = currentBackups.backups.length - maxBackupsRaw;
+    } catch (err) {
+      showToast(
+        `No se pudo verificar las copias existentes: ${(err as Error).message}`,
+        "error",
+      );
+      return;
+    }
+
+    if (surplus > 0) {
+      const ok = await askConfirm(
+        "Reducir límite de copias de seguridad",
+        `Actualmente existen ${state.backups.length} copias almacenadas y vas a reducir el límite a ${maxBackupsRaw}.\n\nAl guardar, se eliminarán permanentemente de inmediato ${surplus} copia${surplus === 1 ? "" : "s"} más antigua${surplus === 1 ? "" : "s"}. ¿Deseas continuar?`,
+        `Eliminar ${surplus} y guardar`,
+      );
+      if (!ok) return;
     }
 
     await runApiAction(async (c) => {
@@ -1715,6 +1794,7 @@ function wireEvents(): void {
         auto_restart_enabled: autoEnabled,
         auto_restart_interval_minutes: autoMinutes > 0 ? autoMinutes : 360,
         auto_restart_backup: autoBackup,
+        max_backups: maxBackupsRaw,
       });
       state.daemonConfig = updated;
       state.memory = updated.effective_memory;
@@ -1722,10 +1802,19 @@ function wireEvents(): void {
       state.autoRestartEnabled = updated.auto_restart_enabled;
       state.autoRestartIntervalMinutes = updated.auto_restart_interval_minutes;
       state.autoRestartBackup = updated.auto_restart_backup;
+      state.maxBackups = updated.max_backups;
       await populateDaemonConfigForm();
+      if (surplus > 0) {
+        const refreshed = await c.listBackups();
+        state.backups = refreshed.backups;
+        state.restoreLocked = refreshed.restore_locked;
+        renderBackupsList();
+      }
       renderStatusAndControls();
       showToast(
-        `Configuración del daemon guardada (RAM efectiva: -Xmx${updated.effective_memory})`,
+        surplus > 0
+          ? `Configuración guardada (-Xmx${updated.effective_memory}) y eliminadas ${surplus} copia${surplus === 1 ? "" : "s"} sobrante${surplus === 1 ? "" : "s"}.`
+          : `Configuración del daemon guardada (RAM efectiva: -Xmx${updated.effective_memory})`,
         "success",
       );
     });
@@ -1793,10 +1882,13 @@ function wireEvents(): void {
   });
 
   $("btn-stop-backup").addEventListener("click", async () => {
+    const max = state.maxBackups > 0 ? state.maxBackups : 2;
+    const retainText =
+      max === 1 ? "se conservará como máximo 1 backup" : `se conservarán como máximo los ${max} backups más recientes`;
     const msg =
       state.status === "OFFLINE"
-        ? "Se creará una copia de seguridad .tar.gz con el servidor detenido (se conservarán como máximo los 2 backups más recientes)."
-        : "Se ejecutará save-all y stop y, una vez detenido Java por completo, se creará una copia de seguridad .tar.gz (máximo 2 backups conservados).";
+        ? `Se creará una copia de seguridad .tar.gz con el servidor detenido (${retainText}).`
+        : `Se ejecutará save-all y stop y, una vez detenido Java por completo, se creará una copia de seguridad .tar.gz (${retainText}).`;
     const ok = await askConfirm("Stop - Backup", msg, "Stop y Backup");
     if (!ok) return;
     await runApiAction(async (c) => {
@@ -1807,9 +1899,12 @@ function wireEvents(): void {
   });
 
   $("btn-restart-backup").addEventListener("click", async () => {
+    const max = state.maxBackups > 0 ? state.maxBackups : 2;
+    const retainText =
+      max === 1 ? "conservando máximo 1 backup" : `conservando máximo ${max} backups`;
     const ok = await askConfirm(
       "Restart - Backup",
-      "Se detendrá el servidor limpiamente, se creará una copia de seguridad .tar.gz (conservando máximo 2 backups) y al finalizar se volverá a iniciar Minecraft automáticamente.",
+      `Se detendrá el servidor limpiamente, se creará una copia de seguridad .tar.gz (${retainText}) y al finalizar se volverá a iniciar Minecraft automáticamente.`,
       "Restart con Backup",
     );
     if (!ok) return;
