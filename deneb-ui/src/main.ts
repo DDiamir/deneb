@@ -1,4 +1,5 @@
 import "./styles.css";
+import { createIcon, hydrateIcons } from "./icons";
 import {
   DaemonClient,
   detectBestEndpoint,
@@ -47,7 +48,12 @@ interface AppState {
   autoRestartEnabled: boolean;
   autoRestartIntervalMinutes: number;
   autoRestartBackup: boolean;
+  autoRestartDraftEnabled: boolean;
+  autoRestartDraftHours: number;
+  autoRestartDraftBackup: boolean;
+  autoRestartDirty: boolean;
   maxBackups: number;
+  maxBackupsDirty: boolean;
   nextAutoRestartAt: number | null;
   restoreLocked: boolean;
   backups: BackupItem[];
@@ -85,7 +91,12 @@ const state: AppState = {
   autoRestartEnabled: false,
   autoRestartIntervalMinutes: 360,
   autoRestartBackup: false,
+  autoRestartDraftEnabled: false,
+  autoRestartDraftHours: 6,
+  autoRestartDraftBackup: false,
+  autoRestartDirty: false,
   maxBackups: 2,
+  maxBackupsDirty: false,
   nextAutoRestartAt: null,
   restoreLocked: false,
   backups: [],
@@ -170,7 +181,10 @@ function formatCountdownShort(remainingSecs: number): string {
   return `${s}s`;
 }
 
-const AUTO_RESTART_PRESETS = new Set([120, 240, 360, 720, 1440]);
+function minutesToClockHours(minutes: number): number {
+  const rawHours = Math.round((minutes || 360) / 60);
+  return Math.min(12, Math.max(1, rawHours));
+}
 
 function predictJavaForMc(mcVersion: string): string {
   const match = mcVersion.match(/^(\d+)\.(\d+)(?:\.(\d+))?/);
@@ -211,6 +225,27 @@ function switchMainTab(target: string): void {
     );
   } else if (target === "fabric" && !state.fabricVersions && state.client) {
     void loadFabricVersions();
+  } else if (target === "auto-restart") {
+    renderAutoRestartTab();
+    renderBackupsPanel();
+    if (state.client) {
+      void Promise.all([
+        state.daemonConfig ? Promise.resolve(state.daemonConfig) : state.client.getDaemonConfig(),
+        state.client.listBackups(),
+      ])
+        .then(([cfg, backupsRes]) => {
+          state.daemonConfig = cfg;
+          state.totalRamMb = cfg.total_ram_mb;
+          state.maxBackups = backupsRes.max_backups;
+          state.backups = backupsRes.backups;
+          state.restoreLocked = backupsRes.restore_locked;
+          renderAutoRestartTab();
+          renderBackupsPanel();
+        })
+        .catch(() => {
+          // status fields already hydrate the tab
+        });
+    }
   }
 }
 
@@ -220,10 +255,16 @@ function switchMainTab(target: string): void {
 
 let confirmResolver: ((ok: boolean) => void) | null = null;
 
-function askConfirm(title: string, message: string, okLabel = "Confirmar"): Promise<boolean> {
+function askConfirm(
+  title: string,
+  message: string,
+  okLabel = "Confirm",
+  variant: "default" | "warning" = "default",
+): Promise<boolean> {
   $("confirm-title").textContent = title;
   $("confirm-message").textContent = message;
   $("btn-confirm-ok").textContent = okLabel;
+  $("confirm-warning-icon").classList.toggle("hidden", variant !== "warning");
   $("confirm-modal").classList.remove("hidden");
   return new Promise((resolve) => {
     confirmResolver = resolve;
@@ -250,7 +291,7 @@ function renderServerSelector(): void {
   if (state.appSettings.servers.length === 0) {
     const opt = document.createElement("option");
     opt.value = "";
-    opt.textContent = "Sin servidores";
+    opt.textContent = "No servers";
     select.appendChild(opt);
     select.disabled = true;
     return;
@@ -286,17 +327,17 @@ function renderConnectionBadge(
   if (status === "primary") {
     badge.classList.add("conn-primary");
     badge.textContent =
-      latencyMs != null ? `Conectado (Principal · ${latencyMs}ms)` : "Conectado (Principal)";
+      latencyMs != null ? `Connected (Primary · ${latencyMs}ms)` : "Connected (Primary)";
   } else if (status === "secondary") {
     badge.classList.add("conn-secondary");
     badge.textContent =
-      latencyMs != null ? `Conectado (Secundario · ${latencyMs}ms)` : "Conectado (Secundario)";
+      latencyMs != null ? `Connected (Secondary · ${latencyMs}ms)` : "Connected (Secondary)";
   } else if (status === "connecting") {
     badge.classList.add("conn-connecting");
-    badge.textContent = "Conectando...";
+    badge.textContent = "Connecting...";
   } else {
     badge.classList.add("conn-disconnected");
-    badge.textContent = "Desconectado";
+    badge.textContent = "Disconnected";
   }
 }
 
@@ -325,17 +366,55 @@ function renderAutoRestartBadge(): void {
 
   $("auto-restart-badge-text").textContent =
     remaining > 0
-      ? `Reinicio auto: en ${formatCountdownShort(remaining)} (${clock})`
-      : `Reinicio auto: ahora (${clock})`;
-  badge.title = `Reinicio automático cada ${state.autoRestartIntervalMinutes} min · Próximo: ${targetDate.toLocaleString()}`;
+      ? `Auto-Restart: in ${formatCountdownShort(remaining)} (${clock})`
+      : `Auto-Restart: now (${clock})`;
+  badge.title = `Automatic restart every ${state.autoRestartIntervalMinutes} min · Next: ${targetDate.toLocaleString()}`;
   badge.classList.remove("hidden");
+
+  const nextDetail = document.getElementById("auto-restart-next-detail");
+  if (nextDetail) {
+    nextDetail.textContent =
+      remaining > 0
+        ? `Next scheduled restart in ${formatCountdownShort(remaining)} (${targetDate.toLocaleString()})`
+        : `Scheduled restart running now (${clock})`;
+  }
+}
+
+function updateAutoRestartScheduleSummary(): void {
+  const statusEl = document.getElementById("auto-restart-panel-status");
+  const detailEl = document.getElementById("auto-restart-next-detail");
+  if (!statusEl || !detailEl) return;
+
+  const connected = Boolean(state.client && state.connection?.connected && state.connection.auth_ok);
+  if (!connected) {
+    statusEl.className = "badge";
+    statusEl.textContent = "Disconnected";
+    detailEl.textContent = "Connect to a server to manage Auto-Restart.";
+    return;
+  }
+
+  if (!state.autoRestartEnabled) {
+    statusEl.className = "badge";
+    statusEl.textContent = "Disabled";
+    detailEl.textContent = "Auto-restart is currently disabled.";
+    return;
+  }
+
+  statusEl.className = "badge badge-accent";
+  statusEl.textContent = `Active (${minutesToClockHours(state.autoRestartIntervalMinutes)}h)`;
+
+  if (state.status !== "ONLINE" || state.nextAutoRestartAt == null) {
+    detailEl.textContent = `Enabled (every ${minutesToClockHours(state.autoRestartIntervalMinutes)}h) · Timer starts once server is ONLINE.`;
+  } else {
+    renderAutoRestartBadge();
+  }
 }
 
 function renderStatusAndControls(): void {
   const badge = $("server-status-badge");
   const st = state.status;
   badge.className = `status-badge status-${st.toLowerCase()}`;
-  badge.textContent = st === "MAINTENANCE_FTP" ? "MANTENIMIENTO FTP" : st;
+  badge.textContent = st === "MAINTENANCE_FTP" ? "MAINTENANCE FTP" : st;
 
   const connected = Boolean(state.client && state.connection?.connected && state.connection.auth_ok);
   const profile = getActiveProfile();
@@ -366,23 +445,23 @@ function renderStatusAndControls(): void {
   btnRestoreBackup.disabled =
     !connected || state.busyAction || restoreBlockedByState || restoreBlockedByLock;
   if (!connected) {
-    btnRestoreBackup.title = "Conéctate a un servidor para restaurar backups";
+    btnRestoreBackup.title = "Connect to a server to restore backups";
   } else if (restoreBlockedByState) {
     btnRestoreBackup.title =
-      "Disponible únicamente cuando el servidor está completamente apagado (OFFLINE)";
+      "Available only when the server is completely stopped (OFFLINE)";
   } else if (restoreBlockedByLock) {
     btnRestoreBackup.title =
-      "Bloqueado tras restaurar: inicia y ejecuta el servidor nuevamente antes de restaurar otra copia";
+      "Locked after restore: start and run the server again before restoring another backup";
   } else {
-    btnRestoreBackup.title = "Listar y restaurar copias de seguridad disponibles";
+    btnRestoreBackup.title = "List and restore available backups";
   }
 
   const ftpBlocked = connected && !state.ftpAvailable;
   btnMaintEnable.disabled =
     !connected || state.busyAction || st === "MAINTENANCE_FTP" || ftpBlocked;
   btnMaintEnable.title = ftpBlocked
-    ? "Modo Mantenimiento deshabilitado: falta configurar vsftpd y sudoers en el servidor."
-    : "Detiene esta instancia de Minecraft y activa vsftpd para FileZilla";
+    ? "Maintenance Mode disabled: vsftpd and sudoers are not configured on the server."
+    : "Stops this Minecraft instance cleanly and starts vsftpd for FileZilla";
   ftpHint.classList.toggle("hidden", !ftpBlocked);
 
   btnMaintDisable.disabled = !connected || state.busyAction || st !== "MAINTENANCE_FTP";
@@ -413,9 +492,9 @@ function renderStatusAndControls(): void {
   // Installed Fabric Info
   const info = state.installedFabric;
   if (info) {
-    const mc = info.mc_version ? `MC ${info.mc_version}` : "Sin JAR";
+    const mc = info.mc_version ? `MC ${info.mc_version}` : "No JAR";
     $("fabric-meta-pill").textContent = `${serverLabel} · ${mc} · ${info.selected_java_label} · ${state.memory}`;
-    $("fabric-cur-jar").textContent = info.jar_name ?? "No detectado";
+    $("fabric-cur-jar").textContent = info.jar_name ?? "Not detected";
     $("fabric-cur-mc").textContent = info.mc_version ?? "--";
     $("fabric-cur-loader").textContent = info.loader_version ?? "--";
     $("fabric-cur-launcher").textContent = info.launcher_version ?? "--";
@@ -436,6 +515,9 @@ function renderStatusAndControls(): void {
   }
 
   renderAutoRestartBadge();
+  updateAutoRestartScheduleSummary();
+  renderAutoRestartTab();
+  renderBackupsPanel();
 }
 
 function renderMetrics(m: MetricsSnapshot): void {
@@ -496,7 +578,7 @@ function renderConsoleFull(): void {
 
   container.innerHTML = "";
   container.appendChild(frag);
-  $("console-line-count").textContent = `${shown} líneas`;
+  $("console-line-count").textContent = `${shown} ${shown === 1 ? "line" : "lines"}`;
 
   if ($<HTMLInputElement>("console-autoscroll").checked) {
     container.scrollTop = container.scrollHeight;
@@ -520,7 +602,7 @@ function appendConsoleLine(line: ConsoleLine): void {
     container.firstElementChild?.remove();
   }
 
-  $("console-line-count").textContent = `${container.childElementCount} líneas`;
+  $("console-line-count").textContent = `${container.childElementCount} ${container.childElementCount === 1 ? "line" : "lines"}`;
 
   if ($<HTMLInputElement>("console-autoscroll").checked) {
     container.scrollTop = container.scrollHeight;
@@ -537,13 +619,20 @@ function renderPlayers(): void {
   const opNames = new Set(ops.map((o) => o.name.toLowerCase()));
   const wlNames = new Set(whitelist.map((w) => w.name.toLowerCase()));
 
-  // Online list
+  // Online list (filtered in real time)
+  const onlineFilter = $<HTMLInputElement>("online-players-filter").value.trim().toLowerCase();
+  const filteredOnline = onlineFilter
+    ? online.filter((p) => p.toLowerCase().includes(onlineFilter))
+    : online;
+
   const onlineEl = $("online-players-list");
   onlineEl.innerHTML = "";
   if (online.length === 0) {
-    onlineEl.innerHTML = `<div class="empty-state">No hay jugadores conectados ahora.</div>`;
+    onlineEl.innerHTML = `<div class="empty-state">No players currently online.</div>`;
+  } else if (filteredOnline.length === 0) {
+    onlineEl.innerHTML = `<div class="empty-state">No matching online players.</div>`;
   } else {
-    for (const player of online) {
+    for (const player of filteredOnline) {
       const row = document.createElement("div");
       row.className = "list-row";
 
@@ -558,11 +647,12 @@ function renderPlayers(): void {
       btnKick.className = "btn btn-danger btn-sm";
       btnKick.textContent = "Kick";
       btnKick.onclick = async () => {
-        const reason = window.prompt(`Razón del kick para ${player} (opcional):`) ?? undefined;
-        if (reason === null) return;
+        const reasonRaw = window.prompt(`Kick reason for ${player} (optional):`);
+        if (reasonRaw === null) return;
+        const reason = reasonRaw.trim() || undefined;
         await runApiAction(async (c) => {
           await c.kickPlayer(player, reason);
-          showToast(`Jugador ${player} expulsado`, "info");
+          showToast(`Kicked player ${player}`, "info");
         });
       };
 
@@ -574,19 +664,19 @@ function renderPlayers(): void {
         await runApiAction(async (c) => {
           state.players = await c.manageOp(isOp ? "deop" : "op", player);
           renderPlayers();
-          showToast(`${isOp ? "DeOP" : "OP"} aplicado a ${player}`, "success");
+          showToast(`${isOp ? "DeOP" : "OP"} applied to ${player}`, "success");
         });
       };
 
       const isWl = wlNames.has(player.toLowerCase());
       const btnWl = document.createElement("button");
       btnWl.className = "btn btn-ghost btn-sm";
-      btnWl.textContent = isWl ? "Quitar WL" : "Whitelist";
+      btnWl.textContent = isWl ? "Unwhitelist" : "Whitelist";
       btnWl.onclick = async () => {
         await runApiAction(async (c) => {
           state.players = await c.manageWhitelist(isWl ? "remove" : "add", player);
           renderPlayers();
-          showToast(`Whitelist actualizada para ${player}`, "success");
+          showToast(`Whitelist updated for ${player}`, "success");
         });
       };
 
@@ -600,7 +690,7 @@ function renderPlayers(): void {
   const wlEl = $("whitelist-list");
   wlEl.innerHTML = "";
   if (whitelist.length === 0) {
-    wlEl.innerHTML = `<div class="empty-state">La whitelist está vacía.</div>`;
+    wlEl.innerHTML = `<div class="empty-state">Whitelist is empty.</div>`;
   } else {
     for (const entry of whitelist) {
       const row = document.createElement("div");
@@ -611,12 +701,12 @@ function renderPlayers(): void {
 
       const btnRemove = document.createElement("button");
       btnRemove.className = "btn btn-danger btn-sm";
-      btnRemove.textContent = "Quitar";
+      btnRemove.textContent = "Remove";
       btnRemove.onclick = async () => {
         await runApiAction(async (c) => {
           state.players = await c.manageWhitelist("remove", entry.name);
           renderPlayers();
-          showToast(`${entry.name} eliminado de la whitelist`, "info");
+          showToast(`Removed ${entry.name} from whitelist`, "info");
         });
       };
 
@@ -629,7 +719,7 @@ function renderPlayers(): void {
   const opsEl = $("ops-list");
   opsEl.innerHTML = "";
   if (ops.length === 0) {
-    opsEl.innerHTML = `<div class="empty-state">No hay operadores configurados.</div>`;
+    opsEl.innerHTML = `<div class="empty-state">No operators configured.</div>`;
   } else {
     for (const entry of ops) {
       const row = document.createElement("div");
@@ -645,7 +735,7 @@ function renderPlayers(): void {
         await runApiAction(async (c) => {
           state.players = await c.manageOp("deop", entry.name);
           renderPlayers();
-          showToast(`DeOP aplicado a ${entry.name}`, "info");
+          showToast(`DeOP applied to ${entry.name}`, "info");
         });
       };
 
@@ -658,11 +748,15 @@ function renderPlayers(): void {
 function renderMods(): void {
   const tbody = $("mods-table-body");
   const filter = $<HTMLInputElement>("mods-filter").value.trim().toLowerCase();
-  const filtered = state.mods.filter((m) => m.display_name.toLowerCase().includes(filter));
+  const filtered = state.mods
+    .filter((m) => m.display_name.toLowerCase().includes(filter))
+    .sort((a, b) =>
+      a.display_name.localeCompare(b.display_name, undefined, { sensitivity: "base" }),
+    );
 
   tbody.innerHTML = "";
   if (filtered.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="4" class="empty-state">No se encontraron mods en /mods.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="2" class="empty-state">No mods found in /mods.</td></tr>`;
     return;
   }
 
@@ -670,61 +764,35 @@ function renderMods(): void {
     const tr = document.createElement("tr");
 
     const tdName = document.createElement("td");
-    tdName.innerHTML = `<code></code>`;
-    tdName.querySelector("code")!.textContent = mod.display_name;
-
-    const tdStatus = document.createElement("td");
-    const badge = document.createElement("span");
-    badge.className = `status-badge ${mod.enabled ? "status-online" : "status-offline"}`;
-    badge.textContent = mod.enabled ? "Activo" : "Desactivado";
-    tdStatus.appendChild(badge);
-
-    const tdSize = document.createElement("td");
-    tdSize.className = "muted-text";
-    tdSize.textContent = formatSize(mod.size_bytes);
+    const codeEl = document.createElement("code");
+    codeEl.textContent = mod.display_name;
+    if (!mod.enabled) {
+      codeEl.className = "mod-name-disabled";
+    }
+    tdName.appendChild(codeEl);
 
     const tdActions = document.createElement("td");
     tdActions.className = "text-right";
-    const btnGroup = document.createElement("div");
-    btnGroup.style.display = "inline-flex";
-    btnGroup.style.gap = "6px";
 
     const btnToggle = document.createElement("button");
-    btnToggle.className = "btn btn-secondary btn-sm";
-    btnToggle.textContent = mod.enabled ? "Desactivar" : "Activar";
+    btnToggle.className = mod.enabled
+      ? "btn btn-secondary btn-sm"
+      : "btn btn-primary btn-sm";
+    btnToggle.textContent = mod.enabled ? "Disable" : "Enable";
     btnToggle.onclick = async () => {
       await runApiAction(async (c) => {
         await c.toggleMod(mod.filename);
         state.mods = await c.listMods();
         renderMods();
         showToast(
-          `${mod.display_name} ${mod.enabled ? "desactivado" : "activado"}`,
+          `${mod.display_name} ${mod.enabled ? "disabled" : "enabled"}`,
           "success",
         );
       });
     };
 
-    const btnDelete = document.createElement("button");
-    btnDelete.className = "btn btn-danger btn-sm";
-    btnDelete.textContent = "Eliminar";
-    btnDelete.onclick = async () => {
-      const ok = await askConfirm(
-        "Eliminar mod",
-        `¿Seguro que deseas eliminar permanentemente "${mod.filename}" del servidor?`,
-        "Eliminar",
-      );
-      if (!ok) return;
-      await runApiAction(async (c) => {
-        await c.deleteMod(mod.filename);
-        state.mods = await c.listMods();
-        renderMods();
-        showToast(`Mod ${mod.filename} eliminado`, "info");
-      });
-    };
-
-    btnGroup.append(btnToggle, btnDelete);
-    tdActions.appendChild(btnGroup);
-    tr.append(tdName, tdStatus, tdSize, tdActions);
+    tdActions.appendChild(btnToggle);
+    tr.append(tdName, tdActions);
     tbody.appendChild(tr);
   }
 }
@@ -732,7 +800,7 @@ function renderMods(): void {
 function renderProperties(): void {
   const tbody = $("props-table-body");
   const filter = $<HTMLInputElement>("props-filter").value.trim().toLowerCase();
-  $("props-dirty-hint").textContent = state.propertiesDirty ? "Cambios sin guardar" : "";
+  $("props-dirty-hint").textContent = state.propertiesDirty ? "Unsaved changes" : "";
 
   tbody.innerHTML = "";
   const entries = state.properties.filter(
@@ -743,7 +811,7 @@ function renderProperties(): void {
   );
 
   if (entries.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="2" class="empty-state">No hay propiedades para mostrar (se generan al iniciar Minecraft por primera vez).</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="2" class="empty-state">No properties to display (generated when Minecraft starts for the first time).</td></tr>`;
     return;
   }
 
@@ -763,7 +831,7 @@ function renderProperties(): void {
       sel.onchange = () => {
         entry.value = sel.value;
         state.propertiesDirty = true;
-        $("props-dirty-hint").textContent = "Cambios sin guardar";
+        $("props-dirty-hint").textContent = "Unsaved changes";
       };
       tdVal.appendChild(sel);
     } else {
@@ -774,7 +842,7 @@ function renderProperties(): void {
       inp.oninput = () => {
         entry.value = inp.value;
         state.propertiesDirty = true;
-        $("props-dirty-hint").textContent = "Cambios sin guardar";
+        $("props-dirty-hint").textContent = "Unsaved changes";
       };
       tdVal.appendChild(inp);
     }
@@ -839,7 +907,7 @@ function renderFabricSelectors(): void {
 function updateFabricJavaPreview(): void {
   const mc = $<HTMLSelectElement>("fabric-mc-select").value;
   const preview = $("fabric-java-preview");
-  preview.innerHTML = `Runtime Java seleccionado automáticamente: <strong></strong>`;
+  preview.innerHTML = `Automatically selected Java runtime: <strong></strong>`;
   preview.querySelector("strong")!.textContent = mc ? predictJavaForMc(mc) : "--";
 }
 
@@ -874,7 +942,12 @@ function resetServerRuntimeView(): void {
   state.autoRestartEnabled = false;
   state.autoRestartIntervalMinutes = 360;
   state.autoRestartBackup = false;
+  state.autoRestartDraftEnabled = false;
+  state.autoRestartDraftHours = 6;
+  state.autoRestartDraftBackup = false;
+  state.autoRestartDirty = false;
   state.maxBackups = 2;
+  state.maxBackupsDirty = false;
   state.nextAutoRestartAt = null;
   state.restoreLocked = false;
   state.backups = [];
@@ -914,7 +987,7 @@ async function connectToDaemon(): Promise<void> {
     state.client = null;
     renderConnectionBadge("disconnected");
     renderStatusAndControls();
-    showToast(probe.error ?? "No se pudo conectar con el servidor", "error");
+    showToast(probe.error ?? "Could not connect to the server", "error");
     return;
   }
 
@@ -930,7 +1003,7 @@ async function connectToDaemon(): Promise<void> {
     renderConnectionBadge(badgeMode, probe.latency_ms);
     renderStatusAndControls();
     showToast(
-      "El servidor respondió, pero el Token de autenticación es inválido o está vacío.",
+      "The server responded, but the authentication token is invalid or empty.",
       "warn",
     );
     openSettingsModal("edit", "connection");
@@ -965,6 +1038,7 @@ function openWebSocket(): void {
     if (state.ws !== ws) return;
     state.ws = null;
     renderConnectionBadge("disconnected");
+    renderBackupsPanel();
     state.reconnectTimer = window.setTimeout(() => {
       void connectToDaemon();
     }, 3000);
@@ -990,6 +1064,11 @@ function handleWsEvent(ev: WsEvent): void {
       state.autoRestartEnabled = ev.auto_restart_enabled;
       state.autoRestartIntervalMinutes = ev.auto_restart_interval_minutes;
       state.autoRestartBackup = ev.auto_restart_backup;
+      if (!state.autoRestartDirty) {
+        state.autoRestartDraftEnabled = ev.auto_restart_enabled;
+        state.autoRestartDraftHours = minutesToClockHours(ev.auto_restart_interval_minutes);
+        state.autoRestartDraftBackup = ev.auto_restart_backup;
+      }
       state.maxBackups = ev.max_backups;
       state.nextAutoRestartAt = ev.next_auto_restart_at;
       state.restoreLocked = ev.restore_locked;
@@ -1015,6 +1094,11 @@ function handleWsEvent(ev: WsEvent): void {
       state.autoRestartEnabled = ev.auto_restart_enabled;
       state.autoRestartIntervalMinutes = ev.auto_restart_interval_minutes;
       state.autoRestartBackup = ev.auto_restart_backup;
+      if (!state.autoRestartDirty) {
+        state.autoRestartDraftEnabled = ev.auto_restart_enabled;
+        state.autoRestartDraftHours = minutesToClockHours(ev.auto_restart_interval_minutes);
+        state.autoRestartDraftBackup = ev.auto_restart_backup;
+      }
       state.maxBackups = ev.max_backups;
       state.nextAutoRestartAt = ev.next_auto_restart_at;
       state.restoreLocked = ev.restore_locked;
@@ -1035,11 +1119,12 @@ function handleWsEvent(ev: WsEvent): void {
 async function refreshAllAuxiliaryTabs(): Promise<void> {
   if (!state.client) return;
   try {
-    const [status, players, mods, props] = await Promise.all([
+    const [status, players, mods, props, backupsRes] = await Promise.all([
       state.client.getStatus(),
       state.client.getPlayers(),
       state.client.listMods(),
       state.client.getProperties(),
+      state.client.listBackups(),
     ]);
     state.status = status.status;
     state.installedFabric = status.installed_fabric;
@@ -1053,9 +1138,15 @@ async function refreshAllAuxiliaryTabs(): Promise<void> {
     state.autoRestartEnabled = status.auto_restart_enabled;
     state.autoRestartIntervalMinutes = status.auto_restart_interval_minutes;
     state.autoRestartBackup = status.auto_restart_backup;
-    state.maxBackups = status.max_backups;
+    if (!state.autoRestartDirty) {
+      state.autoRestartDraftEnabled = status.auto_restart_enabled;
+      state.autoRestartDraftHours = minutesToClockHours(status.auto_restart_interval_minutes);
+      state.autoRestartDraftBackup = status.auto_restart_backup;
+    }
+    state.maxBackups = backupsRes.max_backups;
     state.nextAutoRestartAt = status.next_auto_restart_at;
-    state.restoreLocked = status.restore_locked;
+    state.restoreLocked = backupsRes.restore_locked;
+    state.backups = backupsRes.backups;
     state.players = players;
     state.mods = mods;
     state.properties = props;
@@ -1065,7 +1156,7 @@ async function refreshAllAuxiliaryTabs(): Promise<void> {
     renderMods();
     renderProperties();
   } catch (e) {
-    showToast(`Error sincronizando datos: ${(e as Error).message}`, "error");
+    showToast(`Failed to sync data: ${(e as Error).message}`, "error");
   }
 }
 
@@ -1075,13 +1166,13 @@ async function loadFabricVersions(): Promise<void> {
     state.fabricVersions = await state.client.getFabricVersions();
     renderFabricSelectors();
   } catch (e) {
-    showToast(`Error cargando versiones Fabric: ${(e as Error).message}`, "error");
+    showToast(`Failed to load Fabric versions: ${(e as Error).message}`, "error");
   }
 }
 
 async function runApiAction(fn: (client: DaemonClient) => Promise<void>): Promise<void> {
   if (!state.client) {
-    showToast("Sin conexión con deneb-daemon", "error");
+    showToast("Not connected to deneb-daemon", "error");
     return;
   }
   state.busyAction = true;
@@ -1133,9 +1224,9 @@ function openSettingsModal(
 
   $("settings-modal-title").textContent = isAdd
     ? state.appSettings.servers.length === 0
-      ? "Configuración de Conexión (Primer Servidor)"
-      : "Añadir Servidor o Instancia"
-    : `Ajustes — ${active.server_name}`;
+      ? "Connection Setup (First Server)"
+      : "Add Server or Instance"
+    : `Settings — ${active.server_name}`;
 
   $("tab-settings-daemon").classList.toggle("hidden", isAdd);
   $("btn-delete-profile").classList.toggle("hidden", isAdd || !active);
@@ -1143,8 +1234,8 @@ function openSettingsModal(
   if (isAdd) {
     $<HTMLInputElement>("cfg-server-name").value =
       state.appSettings.servers.length === 0
-        ? "Servidor Principal"
-        : `Servidor ${state.appSettings.servers.length + 1}`;
+        ? "Main Server"
+        : `Server ${state.appSettings.servers.length + 1}`;
     $<HTMLInputElement>("cfg-primary-url").value = "";
     $<HTMLInputElement>("cfg-secondary-url").value = "";
     $<HTMLInputElement>("cfg-token").value = "";
@@ -1166,57 +1257,144 @@ function closeSettingsModal(): void {
   $("settings-modal").classList.add("hidden");
 }
 
-function applyAutoRestartToForm(
-  enabled: boolean,
-  intervalMinutes: number,
-  autoBackup: boolean,
-): void {
-  const safeMinutes = Math.max(2, Math.floor(intervalMinutes || 360));
-  const cb = $<HTMLInputElement>("daemon-auto-restart-enabled");
-  const preset = $<HTMLSelectElement>("daemon-auto-restart-preset");
-  const valueInp = $<HTMLInputElement>("daemon-auto-restart-value");
-  const unitSel = $<HTMLSelectElement>("daemon-auto-restart-unit");
-  const backupCb = $<HTMLInputElement>("daemon-auto-restart-backup");
+function layoutAutoRestartClockNumbers(): void {
+  const dial = document.getElementById("auto-restart-clock-dial");
+  if (!dial) return;
+  const radiusPct = 38.5;
+  dial.querySelectorAll<HTMLButtonElement>(".clock-number").forEach((btn) => {
+    const hour = Number(btn.dataset.hour);
+    if (!Number.isInteger(hour) || hour < 1 || hour > 12) return;
+    const rad = (((hour % 12) * 30 - 90) * Math.PI) / 180;
+    btn.style.left = `${50 + radiusPct * Math.cos(rad)}%`;
+    btn.style.top = `${50 + radiusPct * Math.sin(rad)}%`;
+  });
+}
 
-  cb.checked = enabled;
-  backupCb.checked = autoBackup;
+function renderAutoRestartClock(): void {
+  const clock = document.getElementById("auto-restart-clock");
+  const hand = document.getElementById("auto-restart-clock-hand");
+  const label = document.getElementById("auto-restart-hours-label");
+  const badge = document.getElementById("auto-restart-hours-badge");
+  if (!clock || !hand || !label || !badge) return;
 
-  if (AUTO_RESTART_PRESETS.has(safeMinutes)) {
-    preset.value = String(safeMinutes);
-    valueInp.value = String(safeMinutes / 60);
-    unitSel.value = "hours";
-  } else {
-    preset.value = "custom";
-    if (safeMinutes >= 60 && safeMinutes % 60 === 0) {
-      valueInp.value = String(safeMinutes / 60);
-      unitSel.value = "hours";
-    } else {
-      valueInp.value = String(safeMinutes);
-      unitSel.value = "minutes";
-    }
+  const hours = Math.min(12, Math.max(1, Math.round(state.autoRestartDraftHours || 6)));
+  const deg = (hours % 12) * 30;
+  hand.style.transform = `rotate(${deg}deg)`;
+  clock.setAttribute("aria-valuenow", String(hours));
+
+  clock.querySelectorAll<HTMLButtonElement>(".clock-number").forEach((btn) => {
+    const active = Number(btn.dataset.hour) === hours;
+    btn.classList.toggle("active", active);
+    btn.setAttribute("aria-pressed", String(active));
+  });
+
+  label.textContent = hours === 1 ? "Every 1 hour" : `Every ${hours} hours`;
+  badge.textContent = `${hours}h`;
+}
+
+function setAutoRestartDraftHours(hours: number): void {
+  const clamped = Math.min(12, Math.max(1, Math.round(hours)));
+  if (clamped !== state.autoRestartDraftHours) {
+    state.autoRestartDraftHours = clamped;
+    state.autoRestartDirty = true;
+    renderAutoRestartTab();
   }
 }
 
-function readAutoRestartIntervalMinutes(): number {
-  const rawVal = Number($<HTMLInputElement>("daemon-auto-restart-value").value);
-  const unit = $<HTMLSelectElement>("daemon-auto-restart-unit").value;
-  if (!Number.isFinite(rawVal) || rawVal <= 0) return 0;
-  return unit === "hours" ? Math.round(rawVal * 60) : Math.round(rawVal);
+function renderAutoRestartTab(): void {
+  const disconnectedBox = document.getElementById("auto-restart-disconnected");
+  const enabledCb = document.getElementById("auto-restart-enabled") as HTMLInputElement | null;
+  const backupCb = document.getElementById("auto-restart-backup") as HTMLInputElement | null;
+  const saveBtn = document.getElementById("btn-save-auto-restart") as HTMLButtonElement | null;
+  const clock = document.getElementById("auto-restart-clock");
+  const dirtyHint = document.getElementById("auto-restart-dirty-hint");
+  if (!disconnectedBox || !enabledCb || !backupCb || !saveBtn || !clock || !dirtyHint) return;
+
+  const connected = Boolean(state.client && state.connection?.connected && state.connection.auth_ok);
+  disconnectedBox.classList.toggle("hidden", connected);
+
+  enabledCb.checked = state.autoRestartDraftEnabled;
+  backupCb.checked = state.autoRestartDraftBackup;
+
+  const controlsDisabled = !connected || state.busyAction;
+  enabledCb.disabled = controlsDisabled;
+  backupCb.disabled = controlsDisabled;
+  saveBtn.disabled = controlsDisabled;
+  clock.classList.toggle("disabled", controlsDisabled);
+
+  dirtyHint.textContent = state.autoRestartDirty ? "Unsaved changes" : "";
+  renderAutoRestartClock();
+  updateAutoRestartScheduleSummary();
 }
 
-function syncAutoRestartControlsDisabled(formEnabled: boolean): void {
-  const cb = $<HTMLInputElement>("daemon-auto-restart-enabled");
-  const preset = $<HTMLSelectElement>("daemon-auto-restart-preset");
-  const valueInp = $<HTMLInputElement>("daemon-auto-restart-value");
-  const unitSel = $<HTMLSelectElement>("daemon-auto-restart-unit");
-  const backupCb = $<HTMLInputElement>("daemon-auto-restart-backup");
+function renderBackupsPanel(): void {
+  const usageBadge = document.getElementById("backups-panel-usage-badge");
+  const lockHint = document.getElementById("backups-panel-lock-hint");
+  const maxInp = document.getElementById("backup-max-backups") as HTMLInputElement | null;
+  const saveBtn = document.getElementById("btn-save-max-backups") as HTMLButtonElement | null;
+  const dirtyHint = document.getElementById("backup-retention-dirty-hint");
+  if (!usageBadge || !lockHint || !maxInp || !saveBtn || !dirtyHint) return;
 
-  cb.disabled = !formEnabled;
-  const subDisabled = !formEnabled || !cb.checked;
-  preset.disabled = subDisabled;
-  valueInp.disabled = subDisabled;
-  unitSel.disabled = subDisabled;
-  backupCb.disabled = subDisabled;
+  const connected = Boolean(state.client && state.connection?.connected && state.connection.auth_ok);
+  const count = state.backups.length;
+  const max = state.maxBackups > 0 ? state.maxBackups : 2;
+  usageBadge.textContent = `${count} of ${max} ${max === 1 ? "backup" : "backups"} used`;
+
+  lockHint.classList.toggle("hidden", !(connected && state.restoreLocked));
+
+  if (!state.maxBackupsDirty) {
+    maxInp.value = String(max);
+  }
+  const controlsDisabled = !connected || state.busyAction;
+  maxInp.disabled = controlsDisabled;
+  saveBtn.disabled = controlsDisabled;
+  dirtyHint.textContent = state.maxBackupsDirty ? "Unsaved changes" : "";
+
+  const listEl = document.getElementById("backups-panel-list");
+  if (!listEl) return;
+
+  listEl.innerHTML = "";
+  if (!connected) {
+    listEl.innerHTML = `<div class="empty-state">Connect to server to view backups.</div>`;
+    return;
+  }
+
+  if (state.backups.length === 0) {
+    listEl.innerHTML = `<div class="empty-state">No backups found.</div>`;
+    return;
+  }
+
+  const ordered = [...state.backups].sort(
+    (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime(),
+  );
+
+  ordered.forEach((item, idx) => {
+    const isLatest = idx === 0 || item.is_latest;
+    const row = document.createElement("div");
+    row.className = `backup-readonly-row${isLatest ? " backup-row-latest" : ""}`;
+
+    const titleLine = document.createElement("div");
+    titleLine.className = "backup-title-line";
+
+    const nameEl = document.createElement("span");
+    nameEl.className = "backup-filename";
+    nameEl.textContent = item.filename;
+    titleLine.appendChild(nameEl);
+
+    if (isLatest) {
+      const latestBadge = document.createElement("span");
+      latestBadge.className = "backup-latest-badge";
+      latestBadge.textContent = "Latest";
+      titleLine.appendChild(latestBadge);
+    }
+
+    const meta = document.createElement("div");
+    meta.className = "backup-meta";
+    meta.textContent = `Date: ${formatBackupTimestamp(item.created_at)} · Size: ${formatSize(item.size_bytes)}`;
+
+    row.append(titleLine, meta);
+    listEl.appendChild(row);
+  });
 }
 
 function populateDaemonConfigForm(): Promise<void> {
@@ -1234,22 +1412,19 @@ async function populateDaemonConfigFormImpl(): Promise<void> {
     "daemon-java17",
     "daemon-java21",
     "daemon-ftp-user",
-    "daemon-max-backups",
   ].map((id) => $<HTMLInputElement>(id));
 
   if (!state.client) {
     disconnectedBox.classList.remove("hidden");
     saveBtn.disabled = true;
     inputs.forEach((inp) => (inp.disabled = true));
-    syncAutoRestartControlsDisabled(false);
-    $("daemon-ram-hint").innerHTML = `RAM física del host: <strong>--</strong>`;
+    $("daemon-ram-hint").innerHTML = `Host physical RAM: <strong>--</strong>`;
     return;
   }
 
   disconnectedBox.classList.add("hidden");
   saveBtn.disabled = true;
   inputs.forEach((inp) => (inp.disabled = true));
-  syncAutoRestartControlsDisabled(false);
 
   try {
     const cfg = await state.client.getDaemonConfig();
@@ -1264,23 +1439,16 @@ async function populateDaemonConfigFormImpl(): Promise<void> {
     $<HTMLInputElement>("daemon-java17").value = cfg.java_17_bin;
     $<HTMLInputElement>("daemon-java21").value = cfg.java_21_bin;
     $<HTMLInputElement>("daemon-ftp-user").value = cfg.ftp_user;
-    $<HTMLInputElement>("daemon-max-backups").value = String(cfg.max_backups);
-    applyAutoRestartToForm(
-      cfg.auto_restart_enabled,
-      cfg.auto_restart_interval_minutes,
-      cfg.auto_restart_backup,
-    );
 
     const hintEl = $("daemon-ram-hint");
-    hintEl.innerHTML = `RAM física del host: <strong></strong> · Límite efectivo actual: <code></code>`;
+    hintEl.innerHTML = `Host physical RAM: <strong></strong> · Current effective limit: <code></code>`;
     hintEl.querySelector("strong")!.textContent = formatMbGiB(cfg.total_ram_mb);
     hintEl.querySelector("code")!.textContent = `-Xmx${cfg.effective_memory}`;
 
     saveBtn.disabled = false;
     inputs.forEach((inp) => (inp.disabled = false));
-    syncAutoRestartControlsDisabled(true);
   } catch (e) {
-    showToast(`No se pudo cargar config.toml del daemon: ${(e as Error).message}`, "error");
+    showToast(`Failed to load daemon config.toml: ${(e as Error).message}`, "error");
   }
 }
 
@@ -1295,13 +1463,13 @@ async function testConnectionFromModal(): Promise<void> {
   secondaryInput.value = secondary;
 
   if (!primary) {
-    setProbeResult("error", "Introduce al menos el Endpoint Principal (ej. 192.168.1.100).");
+    setProbeResult("error", "Enter at least the Primary Endpoint (e.g. 192.168.1.100).");
     return;
   }
 
   const btn = $<HTMLButtonElement>("btn-test-connection");
   btn.disabled = true;
-  setProbeResult("warn", "Probando conexión (timeout 800 ms)...");
+  setProbeResult("warn", "Testing connection (800ms timeout)...");
 
   try {
     const probe = await detectBestEndpoint({
@@ -1311,23 +1479,23 @@ async function testConnectionFromModal(): Promise<void> {
     });
 
     if (!probe.connected) {
-      setProbeResult("error", probe.error ?? "No se pudo conectar con deneb-daemon.");
+      setProbeResult("error", probe.error ?? "Could not connect to deneb-daemon.");
       return;
     }
 
-    const modeLabel = probe.mode === "PRIMARY" ? "Principal" : "Secundario";
+    const modeLabel = probe.mode === "PRIMARY" ? "Primary" : "Secondary";
     const latency = probe.latency_ms != null ? `${probe.latency_ms} ms` : "--";
-    const ramText = probe.total_ram_mb != null ? ` · RAM host: ${formatMbGiB(probe.total_ram_mb)}` : "";
+    const ramText = probe.total_ram_mb != null ? ` · Host RAM: ${formatMbGiB(probe.total_ram_mb)}` : "";
 
     if (probe.auth_ok) {
       setProbeResult(
         "ok",
-        `Conectado (${modeLabel} · ${probe.base_url}) · Latencia: ${latency}${ramText} · Autenticación: OK`,
+        `Connected (${modeLabel} · ${probe.base_url}) · Latency: ${latency}${ramText} · Auth: OK`,
       );
     } else {
       setProbeResult(
         "warn",
-        `Servidor alcanzable (${modeLabel} · ${latency}${ramText}), pero el auth_token es inválido o está vacío.`,
+        `Server reachable (${modeLabel} · ${latency}${ramText}), but auth_token is invalid or empty.`,
       );
     }
   } finally {
@@ -1356,11 +1524,6 @@ function closeAutoRestartBackupWarning(confirmed: boolean): void {
 }
 
 function getCurrentBackupLimitForWarning(): number {
-  const inp = document.getElementById("daemon-max-backups") as HTMLInputElement | null;
-  const parsed = inp ? Number(inp.value) : NaN;
-  if (Number.isInteger(parsed) && parsed >= 1 && parsed <= 50) {
-    return parsed;
-  }
   return state.maxBackups > 0 ? state.maxBackups : 2;
 }
 
@@ -1373,21 +1536,20 @@ function askAutoRestartBackupConfirmation(): Promise<boolean> {
   const limit = getCurrentBackupLimitForWarning();
   const warnBody = $("auto-backup-warn-body");
   warnBody.textContent = "";
-  const lead = document.createTextNode("Deneb conserva como máximo ");
+  const lead = document.createTextNode("Deneb keeps at most ");
   const strong = document.createElement("strong");
-  strong.textContent =
-    limit === 1 ? "1 copia de seguridad" : `${limit} copias de seguridad`;
+  strong.textContent = limit === 1 ? "1 backup" : `${limit} backups`;
   const tail = document.createTextNode(
     limit === 1
-      ? " en todo momento. Si activas esta opción, los reinicios automáticos frecuentes crearán backups nuevos de forma periódica y sobrescribirán o eliminarán automáticamente la única copia disponible."
-      : ` en todo momento. Si activas esta opción, los reinicios automáticos frecuentes crearán backups nuevos de forma periódica y sobrescribirán o eliminarán automáticamente las únicas ${limit} copias disponibles.`,
+      ? " at any time. Enabling this option causes frequent automatic restarts to periodically create new backups, automatically overwriting or deleting the only available backup."
+      : ` at any time. Enabling this option causes frequent automatic restarts to periodically create new backups, automatically overwriting or deleting the ${limit} existing backups.`,
   );
   warnBody.append(lead, strong, tail);
 
   let remaining = 5;
   const confirmBtn = $<HTMLButtonElement>("btn-auto-backup-confirm");
   confirmBtn.disabled = true;
-  confirmBtn.textContent = `Confirmar (${remaining}s)`;
+  confirmBtn.textContent = `Confirm (${remaining}s)`;
   $("auto-restart-backup-modal").classList.remove("hidden");
 
   autoRestartBackupCountdownTimer = window.setInterval(() => {
@@ -1398,9 +1560,9 @@ function askAutoRestartBackupConfirmation(): Promise<boolean> {
         autoRestartBackupCountdownTimer = null;
       }
       confirmBtn.disabled = false;
-      confirmBtn.textContent = "Confirmar (0s)";
+      confirmBtn.textContent = "Confirm (0s)";
     } else {
-      confirmBtn.textContent = `Confirmar (${remaining}s)`;
+      confirmBtn.textContent = `Confirm (${remaining}s)`;
     }
   }, 1000);
 
@@ -1430,11 +1592,12 @@ function renderBackupsList(): void {
   const usageBadge = $("backups-usage-badge");
   const count = state.backups.length;
   const max = state.maxBackups > 0 ? state.maxBackups : 2;
-  usageBadge.textContent = `${count} de ${max} ${max === 1 ? "backup permitida" : "backups permitidas"}`;
+  usageBadge.textContent = `${count} of ${max} ${max === 1 ? "backup" : "backups"} allowed`;
+  renderBackupsPanel();
 
   container.innerHTML = "";
   if (state.backups.length === 0) {
-    container.innerHTML = `<div class="empty-state">No hay copias de seguridad disponibles en este servidor.</div>`;
+    container.innerHTML = `<div class="empty-state">No backups available on this server.</div>`;
     return;
   }
 
@@ -1456,13 +1619,13 @@ function renderBackupsList(): void {
     if (item.is_latest) {
       const latestBadge = document.createElement("span");
       latestBadge.className = "backup-latest-badge";
-      latestBadge.textContent = "Más reciente";
+      latestBadge.textContent = "Latest";
       titleLine.appendChild(latestBadge);
     }
 
     const meta = document.createElement("div");
     meta.className = "backup-meta";
-    meta.textContent = `Fecha: ${formatBackupTimestamp(item.created_at)} · Tamaño: ${formatSize(item.size_bytes)}`;
+    meta.textContent = `Date: ${formatBackupTimestamp(item.created_at)} · Size: ${formatSize(item.size_bytes)}`;
 
     info.append(titleLine, meta);
 
@@ -1472,25 +1635,26 @@ function renderBackupsList(): void {
     const btnRestore = document.createElement("button");
     btnRestore.type = "button";
     btnRestore.className = "btn btn-primary btn-sm";
-    btnRestore.textContent = "Restaurar";
+    btnRestore.textContent = "Restore";
     btnRestore.disabled =
       state.busyAction || state.status !== "OFFLINE" || state.restoreLocked;
     btnRestore.onclick = async () => {
       const ok = await askConfirm(
-        "Restaurar copia de seguridad",
-        `Se reemplazarán en el servidor los elementos respaldados (mods/, world/, usercache.json, ops.json, server.properties, whitelist.json) con el contenido de:\n\n${item.filename}\n\nTras restaurar, el botón "Restaurar Backup" quedará bloqueado hasta el próximo encendido del servidor.`,
-        "Restaurar ahora",
+        "Restore backup",
+        `This will replace the backed-up items on the server (mods/, world/, usercache.json, ops.json, server.properties, whitelist.json) with:\n\n${item.filename}\n\nAfter restoring, the "Restore Backup" button will remain locked until the server is started again.`,
+        "Restore now",
+        "warning",
       );
       if (!ok) return;
 
       await runApiAction(async (c) => {
-        showToast(`Restaurando ${item.filename}...`, "info");
+        showToast(`Restoring ${item.filename}...`, "info");
         await c.restoreBackup(item.filename);
         state.restoreLocked = true;
         closeBackupsModal();
         await refreshAllAuxiliaryTabs();
         showToast(
-          `Backup ${item.filename} restaurado. Inicia el servidor antes de restaurar nuevamente.`,
+          `Restored backup ${item.filename}. Start the server before restoring again.`,
           "success",
         );
       });
@@ -1499,20 +1663,21 @@ function renderBackupsList(): void {
     const btnDelete = document.createElement("button");
     btnDelete.type = "button";
     btnDelete.className = "btn btn-danger btn-sm";
-    btnDelete.textContent = "Eliminar";
+    btnDelete.append(createIcon("backup-delete", "ui-icon-sm"), "Delete");
     btnDelete.disabled = state.busyAction;
     btnDelete.onclick = async () => {
       const ok = await askConfirm(
-        "Eliminar copia de seguridad",
-        `¿Seguro que deseas eliminar permanentemente "${item.filename}"?`,
-        "Eliminar",
+        "Delete backup",
+        `Are you sure you want to permanently delete "${item.filename}"?`,
+        "Delete",
+        "warning",
       );
       if (!ok) return;
 
       await runApiAction(async (c) => {
         await c.deleteBackup(item.filename);
         await loadBackupsModalData();
-        showToast(`Copia eliminada: ${item.filename}`, "info");
+        showToast(`Deleted backup: ${item.filename}`, "info");
       });
     };
 
@@ -1532,14 +1697,14 @@ async function loadBackupsModalData(): Promise<void> {
     renderStatusAndControls();
     renderBackupsList();
   } catch (e) {
-    showToast(`Error cargando backups: ${(e as Error).message}`, "error");
+    showToast(`Failed to load backups: ${(e as Error).message}`, "error");
   }
 }
 
 async function openBackupsModal(): Promise<void> {
   if (!state.client) return;
   $("backups-modal").classList.remove("hidden");
-  $("backups-list").innerHTML = `<div class="empty-state">Cargando copias de seguridad...</div>`;
+  $("backups-list").innerHTML = `<div class="empty-state">Loading backups...</div>`;
   await loadBackupsModalData();
 }
 
@@ -1623,9 +1788,10 @@ function wireEvents(): void {
     const active = getActiveProfile();
     if (!active) return;
     const ok = await askConfirm(
-      "Eliminar perfil de servidor",
-      `¿Seguro que deseas eliminar el perfil "${active.server_name}" de Deneb? Esto no borra ningún archivo en el servidor remoto.`,
-      "Eliminar perfil",
+      "Delete server profile",
+      `Are you sure you want to delete profile "${active.server_name}" from Deneb? No files on the remote server will be removed.`,
+      "Delete profile",
+      "warning",
     );
     if (!ok) return;
 
@@ -1638,7 +1804,7 @@ function wireEvents(): void {
     resetServerRuntimeView();
     renderServerSelector();
     renderStatusAndControls();
-    showToast(`Perfil "${active.server_name}" eliminado`, "info");
+    showToast(`Deleted profile "${active.server_name}"`, "info");
     await connectToDaemon();
   });
 
@@ -1648,7 +1814,7 @@ function wireEvents(): void {
     const primaryUrl = normalizeEndpointUrl($<HTMLInputElement>("cfg-primary-url").value);
     const secondaryUrl = normalizeEndpointUrl($<HTMLInputElement>("cfg-secondary-url").value);
     if (!primaryUrl) {
-      showToast("Debes indicar un Endpoint Principal válido", "error");
+      showToast("Please enter a valid Primary Endpoint", "error");
       return;
     }
 
@@ -1678,21 +1844,82 @@ function wireEvents(): void {
     renderStatusAndControls();
     showToast(
       isAdd
-        ? `Servidor "${profile.server_name}" añadido. Conectando...`
-        : "Configuración guardada. Reconectando...",
+        ? `Added server "${profile.server_name}". Connecting...`
+        : "Settings saved. Reconnecting...",
       "success",
     );
     void connectToDaemon();
   });
 
-  // Auto-restart interval controls sync inside Daemon Settings
-  $<HTMLInputElement>("daemon-auto-restart-enabled").addEventListener("change", () => {
-    syncAutoRestartControlsDisabled(Boolean(state.client));
+  // Auto-Restart Tab & Interactive Analog Clock
+  layoutAutoRestartClockNumbers();
+  const clock = $("auto-restart-clock");
+  let draggingClock = false;
+
+  const updateHourFromPointer = (clientX: number, clientY: number): void => {
+    const rect = clock.getBoundingClientRect();
+    const dx = clientX - (rect.left + rect.width / 2);
+    const dy = clientY - (rect.top + rect.height / 2);
+    let angleDeg = (Math.atan2(dx, -dy) * 180) / Math.PI;
+    if (angleDeg < 0) angleDeg += 360;
+    let hour = Math.round(angleDeg / 30);
+    if (hour === 0 || hour > 12) hour = 12;
+    setAutoRestartDraftHours(hour);
+  };
+
+  clock.addEventListener("pointerdown", (e: PointerEvent) => {
+    if (e.button !== 0 || clock.classList.contains("disabled")) return;
+    draggingClock = true;
+    clock.classList.add("dragging");
+    clock.setPointerCapture(e.pointerId);
+
+    const numBtn = (e.target as HTMLElement).closest<HTMLButtonElement>(".clock-number");
+    if (numBtn && numBtn.dataset.hour) {
+      setAutoRestartDraftHours(Number(numBtn.dataset.hour));
+    } else {
+      updateHourFromPointer(e.clientX, e.clientY);
+    }
   });
 
-  const autoBackupCheckbox = $<HTMLInputElement>("daemon-auto-restart-backup");
+  clock.addEventListener("pointermove", (e: PointerEvent) => {
+    if (!draggingClock) return;
+    updateHourFromPointer(e.clientX, e.clientY);
+  });
+
+  const endClockDrag = (e: PointerEvent): void => {
+    if (!draggingClock) return;
+    draggingClock = false;
+    clock.classList.remove("dragging");
+    if (clock.hasPointerCapture(e.pointerId)) {
+      clock.releasePointerCapture(e.pointerId);
+    }
+  };
+  clock.addEventListener("pointerup", endClockDrag);
+  clock.addEventListener("pointercancel", endClockDrag);
+
+  clock.addEventListener("keydown", (e: KeyboardEvent) => {
+    if (clock.classList.contains("disabled")) return;
+    if (e.key === "ArrowRight" || e.key === "ArrowUp") {
+      e.preventDefault();
+      setAutoRestartDraftHours((state.autoRestartDraftHours % 12) + 1);
+    } else if (e.key === "ArrowLeft" || e.key === "ArrowDown") {
+      e.preventDefault();
+      setAutoRestartDraftHours(state.autoRestartDraftHours <= 1 ? 12 : state.autoRestartDraftHours - 1);
+    }
+  });
+
+  $<HTMLInputElement>("auto-restart-enabled").addEventListener("change", (e) => {
+    state.autoRestartDraftEnabled = (e.target as HTMLInputElement).checked;
+    state.autoRestartDirty = true;
+    renderAutoRestartTab();
+  });
+
+  const autoBackupCheckbox = $<HTMLInputElement>("auto-restart-backup");
   autoBackupCheckbox.addEventListener("change", async () => {
     if (!autoBackupCheckbox.checked) {
+      state.autoRestartDraftBackup = false;
+      state.autoRestartDirty = true;
+      renderAutoRestartTab();
       return;
     }
     // Revert immediately until user finishes the mandatory 5s warning confirmation
@@ -1700,6 +1927,9 @@ function wireEvents(): void {
     const confirmed = await askAutoRestartBackupConfirmation();
     if (confirmed) {
       autoBackupCheckbox.checked = true;
+      state.autoRestartDraftBackup = true;
+      state.autoRestartDirty = true;
+      renderAutoRestartTab();
     }
   });
 
@@ -1710,52 +1940,59 @@ function wireEvents(): void {
     closeAutoRestartBackupWarning(true),
   );
 
-  $<HTMLSelectElement>("daemon-auto-restart-preset").addEventListener("change", (e) => {
-    const val = (e.target as HTMLSelectElement).value;
-    if (val === "custom") return;
-    const mins = Number(val);
-    if (Number.isFinite(mins) && mins >= 60) {
-      $<HTMLInputElement>("daemon-auto-restart-value").value = String(mins / 60);
-      $<HTMLSelectElement>("daemon-auto-restart-unit").value = "hours";
-    }
+  $("btn-save-auto-restart").addEventListener("click", async () => {
+    await runApiAction(async (c) => {
+      const base = state.daemonConfig ?? (await c.getDaemonConfig());
+      const intervalMinutes = state.autoRestartDraftHours * 60;
+      const updated = await c.saveDaemonConfig({
+        memory: base.memory,
+        data_dir: base.data_dir,
+        backups_dir: base.backups_dir,
+        java_8_bin: base.java_8_bin,
+        java_17_bin: base.java_17_bin,
+        java_21_bin: base.java_21_bin,
+        ftp_user: base.ftp_user,
+        max_backups: base.max_backups,
+        auto_restart_enabled: state.autoRestartDraftEnabled,
+        auto_restart_interval_minutes: intervalMinutes,
+        auto_restart_backup: state.autoRestartDraftBackup,
+      });
+      state.daemonConfig = updated;
+      state.autoRestartEnabled = updated.auto_restart_enabled;
+      state.autoRestartIntervalMinutes = updated.auto_restart_interval_minutes;
+      state.autoRestartBackup = updated.auto_restart_backup;
+      state.autoRestartDraftEnabled = updated.auto_restart_enabled;
+      state.autoRestartDraftHours = minutesToClockHours(updated.auto_restart_interval_minutes);
+      state.autoRestartDraftBackup = updated.auto_restart_backup;
+      state.autoRestartDirty = false;
+      const status = await c.getStatus();
+      state.nextAutoRestartAt = status.next_auto_restart_at;
+      renderStatusAndControls();
+      showToast(
+        updated.auto_restart_enabled
+          ? `Auto-Restart saved (every ${minutesToClockHours(updated.auto_restart_interval_minutes)}h)`
+          : "Auto-Restart saved (disabled)",
+        "success",
+      );
+    });
   });
 
-  const syncPresetFromCustom = (): void => {
-    const mins = readAutoRestartIntervalMinutes();
-    $<HTMLSelectElement>("daemon-auto-restart-preset").value = AUTO_RESTART_PRESETS.has(mins)
-      ? String(mins)
-      : "custom";
-  };
+  // Backup Retention Limit Form (inside Backup & Auto-Restart tab)
+  $<HTMLInputElement>("backup-max-backups").addEventListener("input", () => {
+    state.maxBackupsDirty = true;
+    renderBackupsPanel();
+  });
 
-  $<HTMLInputElement>("daemon-auto-restart-value").addEventListener("input", syncPresetFromCustom);
-  $<HTMLSelectElement>("daemon-auto-restart-unit").addEventListener("change", syncPresetFromCustom);
-
-  // Save Daemon Config (PUT /api/config)
-  $("daemon-config-form").addEventListener("submit", async (e) => {
+  $("backup-retention-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     if (!state.client) {
-      showToast("Sin conexión con deneb-daemon", "error");
+      showToast("Not connected to deneb-daemon", "error");
       return;
     }
 
-    const autoEnabled = $<HTMLInputElement>("daemon-auto-restart-enabled").checked;
-    const autoMinutes = readAutoRestartIntervalMinutes();
-    const autoBackup = $<HTMLInputElement>("daemon-auto-restart-backup").checked;
-    const maxBackupsRaw = Number($<HTMLInputElement>("daemon-max-backups").value);
-
-    if (autoEnabled && autoMinutes < 2) {
-      showToast(
-        "El intervalo de reinicio automático debe ser de al menos 2 minutos.",
-        "error",
-      );
-      return;
-    }
-
+    const maxBackupsRaw = Number($<HTMLInputElement>("backup-max-backups").value);
     if (!Number.isInteger(maxBackupsRaw) || maxBackupsRaw < 1 || maxBackupsRaw > 50) {
-      showToast(
-        "El máximo de copias de seguridad debe ser un número entero entre 1 y 50.",
-        "error",
-      );
+      showToast("Max backups must be an integer between 1 and 50.", "error");
       return;
     }
 
@@ -1766,20 +2003,55 @@ function wireEvents(): void {
       state.maxBackups = currentBackups.max_backups;
       surplus = currentBackups.backups.length - maxBackupsRaw;
     } catch (err) {
-      showToast(
-        `No se pudo verificar las copias existentes: ${(err as Error).message}`,
-        "error",
-      );
+      showToast(`Failed to check existing backups: ${(err as Error).message}`, "error");
       return;
     }
 
     if (surplus > 0) {
       const ok = await askConfirm(
-        "Reducir límite de copias de seguridad",
-        `Actualmente existen ${state.backups.length} copias almacenadas y vas a reducir el límite a ${maxBackupsRaw}.\n\nAl guardar, se eliminarán permanentemente de inmediato ${surplus} copia${surplus === 1 ? "" : "s"} más antigua${surplus === 1 ? "" : "s"}. ¿Deseas continuar?`,
-        `Eliminar ${surplus} y guardar`,
+        "Reduce backup retention limit",
+        `There are currently ${state.backups.length} stored backups and you are lowering the limit to ${maxBackupsRaw}.\n\nSaving will immediately and permanently delete the ${surplus} oldest ${surplus === 1 ? "backup" : "backups"}. Do you want to continue?`,
+        `Delete ${surplus} and save`,
+        "warning",
       );
       if (!ok) return;
+    }
+
+    await runApiAction(async (c) => {
+      const base = state.daemonConfig ?? (await c.getDaemonConfig());
+      const updated = await c.saveDaemonConfig({
+        memory: base.memory,
+        data_dir: base.data_dir,
+        backups_dir: base.backups_dir,
+        java_8_bin: base.java_8_bin,
+        java_17_bin: base.java_17_bin,
+        java_21_bin: base.java_21_bin,
+        ftp_user: base.ftp_user,
+        max_backups: maxBackupsRaw,
+      });
+      state.daemonConfig = updated;
+      state.maxBackups = updated.max_backups;
+      state.maxBackupsDirty = false;
+      const refreshed = await c.listBackups();
+      state.backups = refreshed.backups;
+      state.restoreLocked = refreshed.restore_locked;
+      renderBackupsList();
+      renderStatusAndControls();
+      showToast(
+        surplus > 0
+          ? `Max backups saved (${updated.max_backups}) and deleted ${surplus} surplus ${surplus === 1 ? "backup" : "backups"}.`
+          : `Max backups saved (${updated.max_backups})`,
+        "success",
+      );
+    });
+  });
+
+  // Save Daemon Config (PUT /api/config — inside Settings modal)
+  $("daemon-config-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!state.client) {
+      showToast("Not connected to deneb-daemon", "error");
+      return;
     }
 
     await runApiAction(async (c) => {
@@ -1791,30 +2063,15 @@ function wireEvents(): void {
         java_17_bin: $<HTMLInputElement>("daemon-java17").value.trim(),
         java_21_bin: $<HTMLInputElement>("daemon-java21").value.trim(),
         ftp_user: $<HTMLInputElement>("daemon-ftp-user").value.trim(),
-        auto_restart_enabled: autoEnabled,
-        auto_restart_interval_minutes: autoMinutes > 0 ? autoMinutes : 360,
-        auto_restart_backup: autoBackup,
-        max_backups: maxBackupsRaw,
       });
       state.daemonConfig = updated;
       state.memory = updated.effective_memory;
       state.dataDir = updated.data_dir;
-      state.autoRestartEnabled = updated.auto_restart_enabled;
-      state.autoRestartIntervalMinutes = updated.auto_restart_interval_minutes;
-      state.autoRestartBackup = updated.auto_restart_backup;
       state.maxBackups = updated.max_backups;
       await populateDaemonConfigForm();
-      if (surplus > 0) {
-        const refreshed = await c.listBackups();
-        state.backups = refreshed.backups;
-        state.restoreLocked = refreshed.restore_locked;
-        renderBackupsList();
-      }
       renderStatusAndControls();
       showToast(
-        surplus > 0
-          ? `Configuración guardada (-Xmx${updated.effective_memory}) y eliminadas ${surplus} copia${surplus === 1 ? "" : "s"} sobrante${surplus === 1 ? "" : "s"}.`
-          : `Configuración del daemon guardada (RAM efectiva: -Xmx${updated.effective_memory})`,
+        `Daemon settings saved (effective RAM: -Xmx${updated.effective_memory})`,
         "success",
       );
     });
@@ -1827,16 +2084,16 @@ function wireEvents(): void {
   // Server Controls (with guided clean-server / EULA check)
   $("btn-start").addEventListener("click", async () => {
     if (!state.serverJarPresent) {
-      showToast("Primero instala una versión desde la pestaña Versiones Fabric.", "warn");
+      showToast("Install a version from the Fabric Versions tab first.", "warn");
       switchMainTab("fabric");
       return;
     }
 
     if (!state.eulaAccepted) {
       const ok = await askConfirm(
-        "Aceptar el EULA de Minecraft",
-        "Para encender el servidor por primera vez debes aceptar el Acuerdo de Licencia de Usuario Final (EULA) de Minecraft (https://aka.ms/MinecraftEULA).\n\nDeneb escribirá eula=true en eula.txt e iniciará el servidor automáticamente.",
-        "Aceptar EULA y Encender",
+        "Accept Minecraft EULA",
+        "Before starting the server for the first time, you must accept the Minecraft End User License Agreement (EULA) (https://aka.ms/MinecraftEULA).\n\nDeneb will write eula=true to eula.txt and start the server automatically.",
+        "Accept EULA & Start",
       );
       if (!ok) return;
 
@@ -1844,74 +2101,82 @@ function wireEvents(): void {
         await c.acceptEula();
         state.eulaAccepted = true;
         await c.startServer();
-        showToast("EULA aceptado. Iniciando servidor Minecraft Fabric...", "success");
+        showToast("EULA accepted. Starting Minecraft Fabric server...", "success");
       });
       return;
     }
 
     await runApiAction(async (c) => {
       await c.startServer();
-      showToast("Iniciando servidor Minecraft Fabric...", "success");
+      showToast("Starting Minecraft Fabric server...", "success");
     });
   });
 
   $("btn-stop").addEventListener("click", async () => {
     const ok = await askConfirm(
-      "Detener servidor (Stop)",
-      "Se ejecutará save-all y stop para guardar el mundo limpiamente antes de detener Java (sin crear copia de seguridad).",
+      "Stop server",
+      "Deneb will run save-all and stop to save the world cleanly before stopping Java (without creating a backup).",
       "Stop",
     );
     if (!ok) return;
     await runApiAction(async (c) => {
       await c.stopServer();
-      showToast("Servidor detenido limpiamente", "info");
+      showToast("Server stopped cleanly", "info");
     });
   });
 
   $("btn-restart").addEventListener("click", async () => {
     const ok = await askConfirm(
-      "Reiniciar servidor (Restart)",
-      "Se guardará el mundo, se detendrá Java y volverá a arrancar automáticamente (sin crear copia de seguridad).",
+      "Restart server",
+      "The world will be saved, Java will stop cleanly, and Minecraft will start again automatically (without creating a backup).",
       "Restart",
     );
     if (!ok) return;
     await runApiAction(async (c) => {
       await c.restartServer();
-      showToast("Reiniciando servidor Minecraft...", "info");
+      showToast("Restarting Minecraft server...", "info");
     });
   });
 
   $("btn-stop-backup").addEventListener("click", async () => {
     const max = state.maxBackups > 0 ? state.maxBackups : 2;
     const retainText =
-      max === 1 ? "se conservará como máximo 1 backup" : `se conservarán como máximo los ${max} backups más recientes`;
+      max === 1 ? "at most 1 backup will be kept" : `at most the ${max} most recent backups will be kept`;
     const msg =
       state.status === "OFFLINE"
-        ? `Se creará una copia de seguridad .tar.gz con el servidor detenido (${retainText}).`
-        : `Se ejecutará save-all y stop y, una vez detenido Java por completo, se creará una copia de seguridad .tar.gz (${retainText}).`;
-    const ok = await askConfirm("Stop - Backup", msg, "Stop y Backup");
+        ? `A .tar.gz backup will be created while the server is stopped (${retainText}).`
+        : `Deneb will run save-all and stop, and once Java stops completely, it will create a .tar.gz backup (${retainText}).`;
+    const ok = await askConfirm("Stop - Backup", msg, "Stop & Backup");
     if (!ok) return;
     await runApiAction(async (c) => {
-      showToast("Deteniendo servidor y creando copia de seguridad...", "info");
+      showToast("Stopping server and creating backup...", "info");
       const res = await c.stopServerWithBackup();
-      showToast(`Backup creado: ${res.backup.filename}`, "success");
+      const refreshed = await c.listBackups();
+      state.backups = refreshed.backups;
+      state.restoreLocked = refreshed.restore_locked;
+      renderBackupsPanel();
+      showToast(`Backup created: ${res.backup.filename}`, "success");
     });
   });
 
   $("btn-restart-backup").addEventListener("click", async () => {
     const max = state.maxBackups > 0 ? state.maxBackups : 2;
     const retainText =
-      max === 1 ? "conservando máximo 1 backup" : `conservando máximo ${max} backups`;
+      max === 1 ? "keeping at most 1 backup" : `keeping at most ${max} backups`;
     const ok = await askConfirm(
       "Restart - Backup",
-      `Se detendrá el servidor limpiamente, se creará una copia de seguridad .tar.gz (${retainText}) y al finalizar se volverá a iniciar Minecraft automáticamente.`,
-      "Restart con Backup",
+      `The server will stop cleanly, create a .tar.gz backup (${retainText}), and automatically start Minecraft again when finished.`,
+      "Restart with Backup",
     );
     if (!ok) return;
     await runApiAction(async (c) => {
-      showToast("Deteniendo, respaldando y reiniciando servidor...", "info");
+      showToast("Stopping, backing up, and restarting server...", "info");
       const res = await c.restartServerWithBackup();
-      showToast(`Backup ${res.backup.filename} listo. Servidor iniciando...`, "success");
+      const refreshed = await c.listBackups();
+      state.backups = refreshed.backups;
+      state.restoreLocked = refreshed.restore_locked;
+      renderBackupsPanel();
+      showToast(`Backup ${res.backup.filename} ready. Starting server...`, "success");
     });
   });
 
@@ -1923,26 +2188,26 @@ function wireEvents(): void {
   // Maintenance FTP Mode
   $("btn-maintenance-enable").addEventListener("click", async () => {
     const profile = getActiveProfile();
-    const activeHost = state.connection?.host || "el host activo";
+    const activeHost = state.connection?.host || "the active host";
     const ftpPort = state.ftp.port || 21;
-    const ftpUser = profile?.ftp_user.trim() || state.ftp.user || "el usuario configurado";
+    const ftpUser = profile?.ftp_user.trim() || state.ftp.user || "the configured user";
     const folder = state.ftp.relative_dir || state.ftp.root_dir || "deneb/server";
     const ok = await askConfirm(
-      "Activar Modo Mantenimiento (FTP FileZilla)",
-      `Este modo ejecutará:\n1. save-all y stop únicamente en esta instancia de Minecraft (sin afectar a otras instancias).\n2. sudo systemctl start vsftpd en el servidor.\n\nPodrás conectarte con FileZilla a:\n• Host: ${activeHost}\n• Puerto: ${ftpPort}\n• Usuario: ${ftpUser}\n• Carpeta: ${folder}`,
-      "Activar Modo FTP",
+      "Enable Maintenance Mode (FTP)",
+      `This mode will run:\n1. save-all and stop only on this Minecraft instance (without affecting other instances).\n2. sudo systemctl start vsftpd on the server.\n\nYou can connect via FileZilla to:\n• Host: ${activeHost}\n• Port: ${ftpPort}\n• Username: ${ftpUser}\n• Folder: ${folder}`,
+      "Enable FTP Mode",
     );
     if (!ok) return;
     await runApiAction(async (c) => {
       await c.enableMaintenance();
-      showToast("Modo Mantenimiento FTP activo (vsftpd iniciado)", "warn");
+      showToast("FTP Maintenance Mode active (vsftpd started)", "warn");
     });
   });
 
   $("btn-maintenance-disable").addEventListener("click", () =>
     void runApiAction(async (c) => {
       await c.disableMaintenance();
-      showToast("vsftpd detenido. Restaurando instancia...", "success");
+      showToast("vsftpd stopped. Restoring Minecraft instance...", "success");
     }),
   );
 
@@ -1953,9 +2218,9 @@ function wireEvents(): void {
       const value = $(targetId).textContent ?? "";
       try {
         await navigator.clipboard.writeText(value);
-        showToast(`Copiado: ${value}`, "success");
+        showToast(`Copied: ${value}`, "success");
       } catch {
-        showToast("No se pudo acceder al portapapeles", "warn");
+        showToast("Could not access clipboard", "warn");
       }
     });
   });
@@ -1996,12 +2261,13 @@ function wireEvents(): void {
     renderConsoleFull();
   });
 
-  // Players actions
+  // Players filter & actions
+  $("online-players-filter").addEventListener("input", renderPlayers);
   $("btn-players-refresh").addEventListener("click", () =>
     void runApiAction(async (c) => {
       state.players = await c.refreshPlayers();
       renderPlayers();
-      showToast("Lista de jugadores actualizada", "info");
+      showToast("Player list updated", "info");
     }),
   );
 
@@ -2014,7 +2280,7 @@ function wireEvents(): void {
       state.players = await c.manageWhitelist("add", player);
       inp.value = "";
       renderPlayers();
-      showToast(`${player} agregado a la whitelist`, "success");
+      showToast(`Added ${player} to whitelist`, "success");
     });
   });
 
@@ -2027,7 +2293,7 @@ function wireEvents(): void {
       state.players = await c.manageOp("op", player);
       inp.value = "";
       renderPlayers();
-      showToast(`OP otorgado a ${player}`, "success");
+      showToast(`Granted OP to ${player}`, "success");
     });
   });
 
@@ -2035,26 +2301,12 @@ function wireEvents(): void {
   $("mods-filter").addEventListener("input", renderMods);
   $("props-filter").addEventListener("input", renderProperties);
 
-  const fileInput = $<HTMLInputElement>("mods-file-input");
-  $("btn-upload-mod").addEventListener("click", () => fileInput.click());
-  fileInput.addEventListener("change", async () => {
-    if (!fileInput.files || fileInput.files.length === 0) return;
-    const files = Array.from(fileInput.files);
-    fileInput.value = "";
-    await runApiAction(async (c) => {
-      const res = await c.uploadMods(files);
-      state.mods = await c.listMods();
-      renderMods();
-      showToast(`${res.uploaded.length} mod(s) subidos correctamente`, "success");
-    });
-  });
-
   $("btn-save-properties").addEventListener("click", () =>
     void runApiAction(async (c) => {
       await c.saveProperties(state.properties);
       state.propertiesDirty = false;
       renderProperties();
-      showToast("server.properties guardado (comentarios preservados)", "success");
+      showToast("Saved server.properties (comments preserved)", "success");
     }),
   );
 
@@ -2066,7 +2318,7 @@ function wireEvents(): void {
       state.propertiesDirty = false;
       renderMods();
       renderProperties();
-      showToast("Mods y server.properties recargados", "info");
+      showToast("Reloaded mods and server.properties", "info");
     }),
   );
 
@@ -2082,24 +2334,25 @@ function wireEvents(): void {
     if (!mc || !loader) return;
 
     const ok = await askConfirm(
-      "Instalar / Actualizar servidor Fabric",
-      `Se descargará Fabric MC ${mc} (Loader ${loader}, Installer ${installer}) en ${state.dataDir || "~/deneb/server"} y se reemplazará el JAR anterior.\n\nRuntime Java automático: ${predictJavaForMc(mc)}`,
-      "Instalar / Actualizar",
+      "Install / Update Fabric server",
+      `Deneb will download Fabric MC ${mc} (Loader ${loader}, Installer ${installer}) into ${state.dataDir || "~/deneb/server"} and replace the previous JAR.\n\nAutomatic Java Runtime: ${predictJavaForMc(mc)}`,
+      "Install / Update",
     );
     if (!ok) return;
 
     await runApiAction(async (c) => {
-      showToast("Descargando Fabric...", "info");
+      showToast("Downloading Fabric...", "info");
       const res = await c.updateFabric(mc, loader, installer);
       state.installedFabric = res.installed;
       state.serverJarPresent = Boolean(res.installed.jar_name);
       renderStatusAndControls();
-      showToast(`Fabric instalado: ${res.jar_name}`, "success");
+      showToast(`Fabric installed: ${res.jar_name}`, "success");
     });
   });
 }
 
 async function bootstrap(): Promise<void> {
+  void hydrateIcons();
   wireEvents();
   state.appSettings = await loadSettings();
   renderServerSelector();

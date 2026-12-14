@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="es">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -20,15 +20,16 @@
             <select
               id="server-profile-select"
               class="input input-sm server-select"
-              aria-label="Seleccionar perfil de servidor"
-              title="Cambiar entre servidores o instancias"
+              aria-label="Select server profile"
+              title="Switch between servers or instances"
             ></select>
             <button
               class="btn btn-secondary btn-sm"
               id="btn-add-server"
-              title="Añadir otro servidor o instancia de Deneb"
+              title="Add another Deneb server or instance"
             >
-              + Añadir servidor
+              <span class="ui-icon ui-icon-sm" data-icon="server-add" aria-hidden="true"></span>
+              Add Server
             </button>
           </div>
           <span class="status-badge status-offline" id="server-status-badge">OFFLINE</span>
@@ -36,94 +37,89 @@
 
         <div class="topbar-metrics">
           <div class="metric-chip">
-            <span class="metric-label">CPU Host</span>
+            <span class="metric-label">Host CPU</span>
             <span class="metric-value" id="metric-cpu">--%</span>
             <div class="metric-bar"><div class="metric-bar-fill" id="metric-cpu-bar"></div></div>
           </div>
           <div class="metric-chip">
-            <span class="metric-label">RAM Host</span>
+            <span class="metric-label">Host RAM</span>
             <span class="metric-value" id="metric-host-ram">-- / --</span>
             <div class="metric-bar"><div class="metric-bar-fill" id="metric-host-ram-bar"></div></div>
           </div>
           <div class="metric-chip metric-chip-accent">
-            <span class="metric-label">RAM Java (RSS)</span>
+            <span class="metric-label">Java RAM (RSS)</span>
             <span class="metric-value" id="metric-java-ram">0.00 GB</span>
             <span class="metric-sub" id="metric-uptime">Uptime: --</span>
           </div>
         </div>
 
         <div class="topbar-connection">
-          <span class="conn-badge conn-disconnected" id="conn-badge">Desconectado</span>
-          <button class="btn-icon" id="btn-reconnect" title="Reconectar ahora (Principal / Secundario)">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
-              <polyline points="23 4 23 10 17 10"></polyline>
-              <polyline points="1 20 1 14 7 14"></polyline>
-              <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
-            </svg>
+          <span class="conn-badge conn-disconnected" id="conn-badge">Disconnected</span>
+          <button
+            class="btn-icon"
+            id="btn-reconnect"
+            title="Reconnect now (Primary / Secondary)"
+            aria-label="Reconnect now"
+          >
+            <span class="ui-icon" data-icon="connection-refresh" aria-hidden="true"></span>
           </button>
-          <button class="btn-icon" id="btn-open-settings" title="Configuración de conexión y token">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
-              <circle cx="12" cy="12" r="3"></circle>
-              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
-            </svg>
+          <button
+            class="btn-icon"
+            id="btn-open-settings"
+            title="Connection and server settings"
+            aria-label="Settings"
+          >
+            <span class="ui-icon" data-icon="settings-gear" aria-hidden="true"></span>
           </button>
         </div>
       </header>
 
-      <!-- Server Lifecycle & Backup Control Strip -->
+      <!-- Server Lifecycle Control Strip -->
       <section class="control-strip">
-        <div class="control-group">
-          <button class="btn btn-success" id="btn-start">
-            <span class="btn-dot"></span> Iniciar
-          </button>
-          <button class="btn btn-danger" id="btn-stop">
-            Stop
-          </button>
-          <button class="btn btn-secondary" id="btn-restart">
-            Restart
-          </button>
-          <button class="btn btn-danger-outline" id="btn-stop-backup">
-            Stop - Backup
-          </button>
-          <button class="btn btn-primary-outline" id="btn-restart-backup">
-            Restart - Backup
-          </button>
-          <button class="btn btn-info-outline" id="btn-restore-backup">
-            Restaurar Backup
-          </button>
+        <div class="control-groups">
+          <div class="control-group control-group-box" role="group" aria-label="Server power">
+            <span class="control-group-label">Server</span>
+            <button class="btn btn-success" id="btn-start">
+              <span class="ui-icon" data-icon="server-start" aria-hidden="true"></span>
+              Start
+            </button>
+            <button class="btn btn-danger" id="btn-stop">
+              <span class="ui-icon" data-icon="server-stop" aria-hidden="true"></span>
+              Stop
+            </button>
+            <button class="btn btn-secondary" id="btn-restart">
+              <span class="ui-icon" data-icon="server-restart" aria-hidden="true"></span>
+              Restart
+            </button>
+          </div>
         </div>
 
         <div class="control-divider"></div>
 
         <div class="control-maintenance">
           <button class="btn btn-warning-outline" id="btn-maintenance-enable">
-            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"></path>
-            </svg>
-            Modo Mantenimiento (FTP FileZilla)
+            <span class="ui-icon" data-icon="maintenance-wrench" aria-hidden="true"></span>
+            Maintenance Mode (FTP)
           </button>
           <span class="ftp-unavailable-hint hidden" id="ftp-unavailable-hint">
-            Falta configurar <code>vsftpd</code> / <code>sudoers</code> en el servidor
+            <code>vsftpd</code> / <code>sudoers</code> is not configured on the server
           </span>
         </div>
 
-        <div class="auto-restart-pill hidden" id="auto-restart-badge" title="Próximo reinicio automático programado">
-          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-            <circle cx="12" cy="12" r="10"></circle>
-            <polyline points="12 6 12 12 16 14"></polyline>
-          </svg>
-          <span id="auto-restart-badge-text">Reinicio auto: --</span>
+        <div class="auto-restart-pill hidden" id="auto-restart-badge" title="Next scheduled automatic restart">
+          <span class="ui-icon ui-icon-sm" data-icon="auto-restart-clock" aria-hidden="true"></span>
+          <span id="auto-restart-badge-text">Auto-Restart: --</span>
         </div>
       </section>
 
       <!-- Clean Server Onboarding Banner (No Fabric JAR installed) -->
       <section class="onboarding-banner hidden" id="clean-server-banner">
         <div class="onboarding-banner-text">
-          <strong>Servidor vacío detectado:</strong> todavía no hay ningún JAR de Minecraft Fabric en
-          <code id="clean-server-dir">~/deneb/server</code>.
+          <strong>Empty server detected:</strong> no Minecraft Fabric JAR was found in
+          <code id="clean-server-dir">~/deneb/server</code> yet.
         </div>
         <button class="btn btn-primary btn-sm" id="btn-goto-fabric">
-          Instalar desde Versiones Fabric
+          Install from Fabric Versions
         </button>
       </section>
 
@@ -132,44 +128,58 @@
         <div class="ftp-banner-info">
           <div class="ftp-banner-title">
             <span class="ftp-pulse"></span>
-            Modo Mantenimiento FTP Activo — Minecraft detenido y <code>vsftpd</code> escuchando
+            FTP Maintenance Mode Active — Minecraft stopped and <code>vsftpd</code> listening
           </div>
           <div class="ftp-credentials">
             <div class="ftp-field">
               <span class="ftp-field-label">Host</span>
               <code id="ftp-host-val">--</code>
-              <button class="btn-copy" data-copy-target="ftp-host-val" title="Copiar Host">Copiar</button>
+              <button class="btn-copy" data-copy-target="ftp-host-val" title="Copy Host">Copy</button>
             </div>
             <div class="ftp-field">
-              <span class="ftp-field-label">Puerto</span>
+              <span class="ftp-field-label">Port</span>
               <code id="ftp-port-val">21</code>
-              <button class="btn-copy" data-copy-target="ftp-port-val" title="Copiar Puerto">Copiar</button>
+              <button class="btn-copy" data-copy-target="ftp-port-val" title="Copy Port">Copy</button>
             </div>
             <div class="ftp-field">
-              <span class="ftp-field-label">Usuario</span>
+              <span class="ftp-field-label">Username</span>
               <code id="ftp-user-val">--</code>
-              <button class="btn-copy" data-copy-target="ftp-user-val" title="Copiar Usuario">Copiar</button>
+              <button class="btn-copy" data-copy-target="ftp-user-val" title="Copy Username">Copy</button>
             </div>
             <div class="ftp-field">
-              <span class="ftp-field-label">Carpeta instancia</span>
+              <span class="ftp-field-label">Instance folder</span>
               <code id="ftp-dir-val">--</code>
-              <button class="btn-copy" data-copy-target="ftp-dir-val" title="Copiar Carpeta">Copiar</button>
+              <button class="btn-copy" data-copy-target="ftp-dir-val" title="Copy Folder">Copy</button>
             </div>
           </div>
         </div>
         <button class="btn btn-success btn-lg" id="btn-maintenance-disable">
-          Cerrar FTP y Encender Minecraft
+          Close FTP &amp; Start Minecraft
         </button>
       </section>
 
       <!-- Navigation Tabs -->
       <nav class="tabs" role="tablist">
-        <button class="tab-btn active" data-tab="console" role="tab">Consola en vivo</button>
-        <button class="tab-btn" data-tab="players" role="tab">
-          Jugadores <span class="tab-pill" id="tab-players-count">0</span>
+        <button class="tab-btn active" data-tab="console" role="tab">
+          <span class="ui-icon" data-icon="tab-console" aria-hidden="true"></span>
+          Console
         </button>
-        <button class="tab-btn" data-tab="mods-props" role="tab">Mods y Configuración</button>
-        <button class="tab-btn" data-tab="fabric" role="tab">Versiones Fabric</button>
+        <button class="tab-btn" data-tab="players" role="tab">
+          <span class="ui-icon" data-icon="tab-players" aria-hidden="true"></span>
+          Players <span class="tab-pill" id="tab-players-count">0</span>
+        </button>
+        <button class="tab-btn" data-tab="mods-props" role="tab">
+          <span class="ui-icon" data-icon="tab-mods" aria-hidden="true"></span>
+          Mods &amp; Config
+        </button>
+        <button class="tab-btn" data-tab="fabric" role="tab">
+          <span class="ui-icon" data-icon="tab-fabric" aria-hidden="true"></span>
+          Fabric Versions
+        </button>
+        <button class="tab-btn" data-tab="auto-restart" role="tab">
+          <span class="ui-icon" data-icon="auto-restart-clock" aria-hidden="true"></span>
+          Backup &amp; Auto-Restart
+        </button>
       </nav>
 
       <!-- Main Workspace -->
@@ -182,7 +192,7 @@
                 type="text"
                 id="console-filter"
                 class="input input-sm"
-                placeholder="Filtrar salida de consola..."
+                placeholder="Filter console output..."
               />
               <label class="checkbox-label">
                 <input type="checkbox" id="console-autoscroll" checked />
@@ -190,8 +200,8 @@
               </label>
             </div>
             <div class="console-toolbar-right">
-              <span class="muted-text" id="console-line-count">0 líneas</span>
-              <button class="btn btn-ghost btn-sm" id="btn-console-clear">Limpiar vista</button>
+              <span class="muted-text" id="console-line-count">0 lines</span>
+              <button class="btn btn-ghost btn-sm" id="btn-console-clear">Clear view</button>
             </div>
           </div>
 
@@ -203,11 +213,11 @@
               type="text"
               id="console-input"
               class="console-input"
-              placeholder="Escribe un comando de servidor (ej. list, say Hola, time set day) — Flechas ↑/↓ historial"
+              placeholder="Enter a command..."
               autocomplete="off"
               spellcheck="false"
             />
-            <button type="submit" class="btn btn-primary btn-sm">Enviar</button>
+            <button type="submit" class="btn btn-primary btn-sm">Send</button>
           </form>
         </section>
 
@@ -215,24 +225,30 @@
         <section class="tab-panel" id="panel-players">
           <div class="panel-header">
             <div>
-              <h2>Gestión de Jugadores</h2>
-              <p class="muted-text">Conectados en vivo, operadores (<code>ops.json</code>) y lista blanca (<code>whitelist.json</code>)</p>
+              <h2>Player Management</h2>
+              <p class="muted-text">Live online players, operators, and whitelist</p>
             </div>
-            <button class="btn btn-secondary btn-sm" id="btn-players-refresh">Refrescar (list)</button>
+            <button class="btn btn-secondary btn-sm" id="btn-players-refresh">Refresh (list)</button>
           </div>
 
           <div class="players-grid">
             <div class="card">
               <div class="card-header">
-                <h3>Jugadores Conectados</h3>
+                <h3>Online Players</h3>
                 <span class="badge" id="online-count-badge">0 online</span>
               </div>
+              <input
+                type="text"
+                id="online-players-filter"
+                class="input input-sm players-search-input"
+                placeholder="Search online players"
+              />
               <div id="online-players-list" class="list-container"></div>
             </div>
 
             <div class="card">
               <div class="card-header">
-                <h3>Whitelist (<code>whitelist.json</code>)</h3>
+                <h3>Whitelist</h3>
                 <span class="badge" id="whitelist-count-badge">0</span>
               </div>
               <form class="inline-form" id="whitelist-add-form">
@@ -240,17 +256,17 @@
                   type="text"
                   id="whitelist-add-input"
                   class="input input-sm"
-                  placeholder="Nombre de jugador..."
+                  placeholder="Player name"
                   maxlength="16"
                 />
-                <button type="submit" class="btn btn-primary btn-sm">Agregar</button>
+                <button type="submit" class="btn btn-primary btn-sm">Add</button>
               </form>
               <div id="whitelist-list" class="list-container"></div>
             </div>
 
             <div class="card">
               <div class="card-header">
-                <h3>Operadores (<code>ops.json</code>)</h3>
+                <h3>Operators</h3>
                 <span class="badge" id="ops-count-badge">0</span>
               </div>
               <form class="inline-form" id="op-add-form">
@@ -258,10 +274,10 @@
                   type="text"
                   id="op-add-input"
                   class="input input-sm"
-                  placeholder="Nombre de jugador..."
+                  placeholder="Player name"
                   maxlength="16"
                 />
-                <button type="submit" class="btn btn-secondary btn-sm">Dar OP</button>
+                <button type="submit" class="btn btn-secondary btn-sm">Grant OP</button>
               </form>
               <div id="ops-list" class="list-container"></div>
             </div>
@@ -272,10 +288,10 @@
         <section class="tab-panel" id="panel-mods-props">
           <div class="subtabs-bar">
             <div class="subtabs">
-              <button class="subtab-btn active" data-subtab="mods">Gestor de Mods (.jar)</button>
+              <button class="subtab-btn active" data-subtab="mods">Mods Manager (.jar)</button>
               <button class="subtab-btn" data-subtab="properties">server.properties</button>
             </div>
-            <button class="btn btn-ghost btn-sm" id="btn-reload-mods-props">Recargar</button>
+            <button class="btn btn-ghost btn-sm" id="btn-reload-mods-props">Reload</button>
           </div>
 
           <!-- Subtab: Mods -->
@@ -285,21 +301,15 @@
                 type="text"
                 id="mods-filter"
                 class="input input-sm"
-                placeholder="Buscar mod..."
+                placeholder="Search mod..."
               />
-              <div class="mods-upload-area">
-                <input type="file" id="mods-file-input" accept=".jar" multiple hidden />
-                <button class="btn btn-primary btn-sm" id="btn-upload-mod">Subir mod (.jar)</button>
-              </div>
             </div>
             <div class="table-wrap">
               <table class="data-table">
                 <thead>
                   <tr>
                     <th>Mod</th>
-                    <th>Estado</th>
-                    <th>Tamaño</th>
-                    <th class="text-right">Acciones</th>
+                    <th class="text-right">Action</th>
                   </tr>
                 </thead>
                 <tbody id="mods-table-body"></tbody>
@@ -314,19 +324,19 @@
                 type="text"
                 id="props-filter"
                 class="input input-sm"
-                placeholder="Filtrar propiedad (ej. difficulty, motd, max-players)..."
+                placeholder="Filter property (e.g. difficulty, motd, max-players)..."
               />
               <div class="props-actions">
                 <span class="muted-text" id="props-dirty-hint"></span>
-                <button class="btn btn-primary btn-sm" id="btn-save-properties">Guardar server.properties</button>
+                <button class="btn btn-primary btn-sm" id="btn-save-properties">Save server.properties</button>
               </div>
             </div>
             <div class="table-wrap">
               <table class="data-table">
                 <thead>
                   <tr>
-                    <th style="width: 38%">Clave</th>
-                    <th>Valor</th>
+                    <th style="width: 38%">Key</th>
+                    <th>Value</th>
                   </tr>
                 </thead>
                 <tbody id="props-table-body"></tbody>
@@ -339,19 +349,19 @@
         <section class="tab-panel" id="panel-fabric">
           <div class="panel-header">
             <div>
-              <h2>Actualizador de Fabric</h2>
-              <p class="muted-text">Descarga JAR autocontenido oficial desde <code>meta.fabricmc.net</code></p>
+              <h2>Fabric Updater</h2>
+              <p class="muted-text">Downloads the official standalone JAR from <code>meta.fabricmc.net</code></p>
             </div>
-            <button class="btn btn-secondary btn-sm" id="btn-fabric-refresh">Actualizar lista</button>
+            <button class="btn btn-secondary btn-sm" id="btn-fabric-refresh">Refresh list</button>
           </div>
 
           <div class="fabric-grid">
             <div class="card">
               <div class="card-header">
-                <h3>Instalación Actual en el Servidor</h3>
+                <h3>Current Server Installation</h3>
               </div>
               <dl class="info-dl">
-                <dt>Archivo JAR</dt>
+                <dt>JAR File</dt>
                 <dd><code id="fabric-cur-jar">--</code></dd>
                 <dt>Minecraft</dt>
                 <dd id="fabric-cur-mc">--</dd>
@@ -359,48 +369,202 @@
                 <dd id="fabric-cur-loader">--</dd>
                 <dt>Launcher / Installer</dt>
                 <dd id="fabric-cur-launcher">--</dd>
-                <dt>Java Runtime Automático</dt>
+                <dt>Automatic Java Runtime</dt>
                 <dd><span class="badge badge-accent" id="fabric-cur-java">--</span></dd>
               </dl>
             </div>
 
             <div class="card">
               <div class="card-header">
-                <h3>Actualizar Versión de Fabric</h3>
+                <h3>Update Fabric Version</h3>
               </div>
 
               <div class="alert-box hidden" id="fabric-running-warning">
-                Debes detener el servidor (estado <strong>OFFLINE</strong>) antes de actualizar Fabric.
+                You must stop the server (<strong>OFFLINE</strong>) before updating Fabric.
               </div>
 
               <div class="form-stack">
                 <label class="checkbox-label">
                   <input type="checkbox" id="fabric-only-stable" checked />
-                  Mostrar solo versiones estables de Minecraft
+                  Show only stable Minecraft versions
                 </label>
 
                 <div class="form-group">
-                  <label for="fabric-mc-select">Versión de Minecraft</label>
+                  <label for="fabric-mc-select">Minecraft Version</label>
                   <select id="fabric-mc-select" class="input"></select>
                 </div>
 
                 <div class="form-group">
-                  <label for="fabric-loader-select">Versión de Fabric Loader</label>
+                  <label for="fabric-loader-select">Fabric Loader Version</label>
                   <select id="fabric-loader-select" class="input"></select>
                 </div>
 
                 <div class="form-group">
-                  <label for="fabric-installer-select">Versión de Fabric Installer</label>
+                  <label for="fabric-installer-select">Fabric Installer Version</label>
                   <select id="fabric-installer-select" class="input"></select>
                 </div>
 
                 <div class="java-preview" id="fabric-java-preview">
-                  Runtime Java seleccionado automáticamente: <strong>--</strong>
+                  Automatically selected Java runtime: <strong>--</strong>
                 </div>
 
                 <button class="btn btn-primary" id="btn-fabric-update">
-                  Instalar / Actualizar Fabric
+                  Install / Update Fabric
                 </button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 5: BACKUP & AUTO-RESTART -->
+        <section class="tab-panel" id="panel-auto-restart">
+          <div class="panel-header">
+            <div>
+              <h2>Backup &amp; Auto-Restart</h2>
+              <p class="muted-text">Manage server backups, retention limits, and scheduled automatic restarts</p>
+            </div>
+            <span class="badge" id="auto-restart-panel-status">Disabled</span>
+          </div>
+
+          <div class="alert-box hidden" id="auto-restart-disconnected">
+            Connect to a server first to manage backups and Scheduled Auto-Restart.
+          </div>
+
+          <div class="backup-autorestart-grid">
+            <!-- Column 1: Auto-Restart (Analog Clock + Options) -->
+            <div class="card auto-restart-panel-card">
+              <div class="card-header">
+                <h3>Auto-Restart</h3>
+                <div class="auto-restart-header-right">
+                  <span class="badge badge-accent" id="auto-restart-hours-badge">6h</span>
+                  <label class="checkbox-label auto-restart-toggle">
+                    <input type="checkbox" id="auto-restart-enabled" />
+                    Enabled
+                  </label>
+                </div>
+              </div>
+
+              <div class="analog-clock-wrap">
+                <div
+                  class="analog-clock"
+                  id="auto-restart-clock"
+                  role="slider"
+                  tabindex="0"
+                  aria-label="Auto-restart interval in hours"
+                  aria-valuemin="1"
+                  aria-valuemax="12"
+                  aria-valuenow="6"
+                >
+                  <div class="clock-dial" id="auto-restart-clock-dial">
+                    <div class="clock-hand" id="auto-restart-clock-hand"></div>
+                    <div class="clock-center-dot"></div>
+                    <button type="button" class="clock-number" data-hour="1">1</button>
+                    <button type="button" class="clock-number" data-hour="2">2</button>
+                    <button type="button" class="clock-number" data-hour="3">3</button>
+                    <button type="button" class="clock-number" data-hour="4">4</button>
+                    <button type="button" class="clock-number" data-hour="5">5</button>
+                    <button type="button" class="clock-number" data-hour="6">6</button>
+                    <button type="button" class="clock-number" data-hour="7">7</button>
+                    <button type="button" class="clock-number" data-hour="8">8</button>
+                    <button type="button" class="clock-number" data-hour="9">9</button>
+                    <button type="button" class="clock-number" data-hour="10">10</button>
+                    <button type="button" class="clock-number" data-hour="11">11</button>
+                    <button type="button" class="clock-number" data-hour="12">12</button>
+                  </div>
+                </div>
+
+                <div class="clock-readout" id="auto-restart-hours-label">Every 6 hours</div>
+                <small class="muted-text clock-hint">
+                  Click a number or drag the clock hand to choose an interval from 1 to 12 hours.
+                </small>
+              </div>
+
+              <div class="form-stack">
+                <label class="checkbox-label auto-restart-backup-check">
+                  <input type="checkbox" id="auto-restart-backup" />
+                  Create backup before each automatic restart
+                </label>
+
+                <div class="auto-restart-info-box">
+                  <p class="muted-text">
+                    Runs only while the server is <strong>ONLINE</strong>. Before restarting, Deneb runs <code>save-all</code> and sends in-game chat warnings at <strong>1 min</strong>, <strong>30s</strong>, <strong>15s</strong>, and <strong>5, 4, 3, 2, 1s</strong>.
+                  </p>
+                  <div class="auto-restart-next-detail" id="auto-restart-next-detail">
+                    Auto-restart is disabled.
+                  </div>
+                </div>
+
+                <div class="auto-restart-save-row">
+                  <span class="muted-text" id="auto-restart-dirty-hint"></span>
+                  <button type="button" class="btn btn-primary" id="btn-save-auto-restart">
+                    Save
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Column 2: Backups (Actions + Max Backups) -->
+            <div class="card backups-panel-card">
+              <div class="card-header">
+                <h3>Backups</h3>
+                <span class="backups-usage-badge" id="backups-panel-usage-badge">0 of 2 backups used</span>
+              </div>
+
+              <div class="backup-actions-block">
+                <div class="backup-section-title">Backup Actions</div>
+                <p class="muted-text">
+                  Backups are archived as <code>.tar.gz</code> while the server is completely stopped (<code>OFFLINE</code>).
+                </p>
+                <div class="backup-actions-grid">
+                  <button class="btn btn-danger-outline" id="btn-stop-backup">
+                    <span class="ui-icon" data-icon="stop-backup" aria-hidden="true"></span>
+                    Stop - Backup
+                  </button>
+                  <button class="btn btn-primary-outline" id="btn-restart-backup">
+                    <span class="ui-icon" data-icon="restart-backup" aria-hidden="true"></span>
+                    Restart - Backup
+                  </button>
+                  <button class="btn btn-info-outline" id="btn-restore-backup">
+                    <span class="ui-icon" data-icon="restore-backup" aria-hidden="true"></span>
+                    Restore Backup
+                  </button>
+                </div>
+                <div class="alert-box hidden" id="backups-panel-lock-hint">
+                  Restore is locked until the server is started again.
+                </div>
+              </div>
+
+              <form id="backup-retention-form" class="form-stack backup-retention-block">
+                <div class="backup-section-title">Retention Limit</div>
+                <div class="form-group">
+                  <label for="backup-max-backups">Max backups</label>
+                  <input
+                    type="number"
+                    id="backup-max-backups"
+                    class="input"
+                    min="1"
+                    max="50"
+                    step="1"
+                    value="2"
+                    required
+                  />
+                  <small class="muted-text">
+                    Maximum number of <code>.tar.gz</code> backups kept in <code>backups_dir</code> (min 1, max 50). Lowering this value immediately deletes the oldest surplus backups.
+                  </small>
+                </div>
+                <div class="backup-retention-save-row">
+                  <span class="muted-text" id="backup-retention-dirty-hint"></span>
+                  <button type="submit" class="btn btn-primary" id="btn-save-max-backups">
+                    Save
+                  </button>
+                </div>
+              </form>
+
+              <div class="backup-existing-block">
+                <div class="backup-section-title">Existing Backups</div>
+                <div class="backups-readonly-list" id="backups-panel-list" aria-live="polite">
+                  <div class="empty-state">Connect to server to view backups.</div>
+                </div>
               </div>
             </div>
           </div>
@@ -414,55 +578,57 @@
         <div class="modal-header">
           <div class="modal-title-group">
             <img src="/icon.png" alt="Deneb" class="modal-brand-logo" />
-            <h3 id="settings-modal-title">Configuración de Conexión</h3>
+            <h3 id="settings-modal-title">Connection Settings</h3>
           </div>
-          <button class="btn-icon" id="btn-close-settings">&times;</button>
+          <button class="btn-icon" id="btn-close-settings" aria-label="Close">
+            <span class="ui-icon" data-icon="modal-close" aria-hidden="true"></span>
+          </button>
         </div>
 
         <div class="modal-tabs" id="settings-tabs-bar">
           <button type="button" class="subtab-btn active" data-settings-tab="connection">
-            Conexión (Perfil)
+            Connection (Profile)
           </button>
           <button type="button" class="subtab-btn" data-settings-tab="daemon" id="tab-settings-daemon">
-            Servidor (Daemon)
+            Server (Daemon)
           </button>
         </div>
 
         <!-- Settings Tab 1: Connection Profile -->
         <form id="settings-form" class="form-stack settings-pane active">
           <div class="form-group">
-            <label for="cfg-server-name">Nombre del servidor</label>
-            <input type="text" id="cfg-server-name" class="input" placeholder="Ej. Survival Principal (deneb)" />
+            <label for="cfg-server-name">Server Name</label>
+            <input type="text" id="cfg-server-name" class="input" placeholder="e.g. Main Survival (deneb)" />
           </div>
           <div class="form-group">
-            <label for="cfg-primary-url">Endpoint Principal (LAN / IP directa)</label>
+            <label for="cfg-primary-url">Primary Endpoint (LAN / direct IP)</label>
             <input
               type="text"
               id="cfg-primary-url"
               class="input"
               required
-              placeholder="192.168.1.100 o http://192.168.1.100:8766"
+              placeholder="192.168.1.100 or http://192.168.1.100:8766"
             />
-            <small class="muted-text">Si escribes solo la IP o host, Deneb completará automáticamente <code>http://…:8765</code>.</small>
+            <small class="muted-text">If you enter only an IP or host, Deneb will automatically complete <code>http://…:8765</code>.</small>
           </div>
           <div class="form-group">
-            <label for="cfg-secondary-url">Endpoint Secundario (VPN / Tailscale / Dominio — opcional)</label>
+            <label for="cfg-secondary-url">Secondary Endpoint (VPN / Tailscale / Domain — optional)</label>
             <input
               type="text"
               id="cfg-secondary-url"
               class="input"
-              placeholder="100.64.0.10 o http://100.64.0.10:8766"
+              placeholder="100.64.0.10 or http://100.64.0.10:8766"
             />
-            <small class="muted-text">Si se deja vacío, solo se usará el endpoint principal.</small>
+            <small class="muted-text">Leave empty to use only the primary endpoint.</small>
           </div>
           <div class="form-group">
-            <label for="cfg-token">Token de Autenticación (<code>auth_token</code>)</label>
-            <input type="password" id="cfg-token" class="input" placeholder="Token configurado en config.toml" />
-            <small class="muted-text">Se imprime al ejecutar <code>deploy.sh</code> / <code>setup-server.sh</code> o en <code>~/.config/deneb-daemon/config*.toml</code>.</small>
+            <label for="cfg-token">Authentication Token (<code>auth_token</code>)</label>
+            <input type="password" id="cfg-token" class="input" placeholder="Token configured in config.toml" />
+            <small class="muted-text">Printed when running <code>deploy.sh</code> / <code>setup-server.sh</code> or stored in <code>~/.config/deneb-daemon/config*.toml</code>.</small>
           </div>
           <div class="form-group">
-            <label for="cfg-ftp-user">Usuario FTP (opcional)</label>
-            <input type="text" id="cfg-ftp-user" class="input" placeholder="Usa el configurado en el servidor" />
+            <label for="cfg-ftp-user">FTP Username (optional)</label>
+            <input type="text" id="cfg-ftp-user" class="input" placeholder="Uses the server-configured user" />
           </div>
 
           <div class="probe-result hidden" id="test-connection-result"></div>
@@ -470,15 +636,15 @@
           <div class="modal-actions modal-actions-split">
             <div class="modal-actions-left">
               <button type="button" class="btn btn-secondary" id="btn-test-connection">
-                Probar conexión
+                Test Connection
               </button>
               <button type="button" class="btn btn-danger hidden" id="btn-delete-profile">
-                Eliminar perfil
+                Delete Profile
               </button>
             </div>
             <div class="modal-actions-right">
-              <button type="button" class="btn btn-ghost" id="btn-cancel-settings">Cancelar</button>
-              <button type="submit" class="btn btn-primary">Guardar y Conectar</button>
+              <button type="button" class="btn btn-ghost" id="btn-cancel-settings">Cancel</button>
+              <button type="submit" class="btn btn-primary">Save &amp; Connect</button>
             </div>
           </div>
         </form>
@@ -486,24 +652,24 @@
         <!-- Settings Tab 2: Server (Daemon) Config -->
         <form id="daemon-config-form" class="form-stack settings-pane hidden">
           <div class="alert-box hidden" id="daemon-config-disconnected">
-            Conéctate primero con un token válido a un servidor para leer o modificar su <code>config.toml</code>.
+            Connect with a valid token first to read or modify the server's <code>config.toml</code>.
           </div>
 
           <div class="java-preview" id="daemon-ram-hint">
-            RAM física del host: <strong>--</strong>
+            Host physical RAM: <strong>--</strong>
           </div>
 
           <div class="form-group">
-            <label for="daemon-memory">Límite de RAM JVM (<code>-Xmx</code>)</label>
+            <label for="daemon-memory">JVM RAM Limit (<code>-Xmx</code>)</label>
             <input type="text" id="daemon-memory" class="input" required placeholder="auto, 6G, 8G, 8192M..." />
-            <small class="muted-text">Usa <code>auto</code> para asignar automáticamente ~70 % de la RAM física del servidor (mínimo <code>2048M</code>).</small>
+            <small class="muted-text">Use <code>auto</code> to automatically allocate ~70% of the server's physical RAM (minimum <code>2048M</code>).</small>
           </div>
           <div class="form-group">
-            <label for="daemon-data-dir">Directorio de datos (<code>data_dir</code>)</label>
+            <label for="daemon-data-dir">Data Directory (<code>data_dir</code>)</label>
             <input type="text" id="daemon-data-dir" class="input" required placeholder="~/deneb/server" />
           </div>
           <div class="form-group">
-            <label for="daemon-backups-dir">Directorio de respaldos (<code>backups_dir</code>)</label>
+            <label for="daemon-backups-dir">Backups Directory (<code>backups_dir</code>)</label>
             <input type="text" id="daemon-backups-dir" class="input" required placeholder="~/deneb/backups" />
           </div>
           <div class="form-group">
@@ -521,84 +687,14 @@
             </div>
           </div>
           <div class="form-group">
-            <label for="daemon-ftp-user">Usuario FTP del servidor (<code>ftp_user</code>)</label>
-            <input type="text" id="daemon-ftp-user" class="input" placeholder="usuario" />
-          </div>
-
-          <div class="auto-restart-section">
-            <div class="auto-restart-section-header">
-              <h4>Reinicio Automático Programado</h4>
-              <label class="checkbox-label auto-restart-toggle">
-                <input type="checkbox" id="daemon-auto-restart-enabled" />
-                Activado
-              </label>
-            </div>
-
-            <div class="form-group">
-              <label for="daemon-auto-restart-preset">Frecuencia de reinicio</label>
-              <select id="daemon-auto-restart-preset" class="input">
-                <option value="120">Cada 2 horas</option>
-                <option value="240">Cada 4 horas</option>
-                <option value="360">Cada 6 horas</option>
-                <option value="720">Cada 12 horas</option>
-                <option value="1440">Cada 24 horas</option>
-                <option value="custom">Personalizado</option>
-              </select>
-            </div>
-
-            <div class="form-row-2">
-              <div class="form-group">
-                <label for="daemon-auto-restart-value">Intervalo</label>
-                <input
-                  type="number"
-                  id="daemon-auto-restart-value"
-                  class="input"
-                  min="1"
-                  max="525600"
-                  step="1"
-                  value="6"
-                />
-              </div>
-              <div class="form-group">
-                <label for="daemon-auto-restart-unit">Unidad</label>
-                <select id="daemon-auto-restart-unit" class="input">
-                  <option value="hours">Horas</option>
-                  <option value="minutes">Minutos</option>
-                </select>
-              </div>
-            </div>
-
-            <small class="muted-text">
-              Solo corre mientras el servidor está <strong>ONLINE</strong> (mínimo 2 minutos). Antes de reiniciar ejecutará <code>save-all</code> y enviará avisos en el chat a <strong>1 min</strong>, <strong>30s</strong>, <strong>15s</strong> y <strong>5, 4, 3, 2, 1s</strong>.
-            </small>
-
-            <label class="checkbox-label auto-restart-backup-check">
-              <input type="checkbox" id="daemon-auto-restart-backup" />
-              Crear copia de seguridad antes de cada reinicio automático
-            </label>
-
-            <div class="form-group daemon-max-backups-group">
-              <label for="daemon-max-backups">Máximo de copias de seguridad</label>
-              <input
-                type="number"
-                id="daemon-max-backups"
-                class="input"
-                min="1"
-                max="50"
-                step="1"
-                value="2"
-                required
-              />
-              <small class="muted-text">
-                Cantidad máxima de copias <code>.tar.gz</code> conservadas en <code>backups_dir</code> (mínimo 1, máximo 50). Si reduces este valor, se eliminarán de inmediato las copias más antiguas sobrantes.
-              </small>
-            </div>
+            <label for="daemon-ftp-user">Server FTP Username (<code>ftp_user</code>)</label>
+            <input type="text" id="daemon-ftp-user" class="input" placeholder="username" />
           </div>
 
           <div class="modal-actions">
-            <button type="button" class="btn btn-ghost" id="btn-cancel-daemon-cfg">Cerrar</button>
+            <button type="button" class="btn btn-ghost" id="btn-cancel-daemon-cfg">Close</button>
             <button type="submit" class="btn btn-primary" id="btn-save-daemon-cfg">
-              Guardar configuración del daemon
+              Save Daemon Settings
             </button>
           </div>
         </form>
@@ -610,21 +706,23 @@
       <div class="modal modal-lg">
         <div class="modal-header">
           <div class="modal-title-group">
-            <h3>Restaurar Copia de Seguridad</h3>
-            <span class="backups-usage-badge" id="backups-usage-badge">0 de 2 backups permitidas</span>
+            <h3>Restore Backup</h3>
+            <span class="backups-usage-badge" id="backups-usage-badge">0 of 2 backups allowed</span>
           </div>
-          <button class="btn-icon" id="btn-close-backups">&times;</button>
+          <button class="btn-icon" id="btn-close-backups" aria-label="Close">
+            <span class="ui-icon" data-icon="modal-close" aria-hidden="true"></span>
+          </button>
         </div>
         <p class="muted-text">
-          Copias almacenadas en el servidor (la más reciente aparece primero; el límite máximo se configura en Ajustes → Servidor). Solo incluye <code>mods/</code>, <code>world/</code>, <code>usercache.json</code>, <code>ops.json</code>, <code>server.properties</code> y <code>whitelist.json</code>.
+          Backups stored on the server (most recent first; adjust the maximum limit in Backup &amp; Auto-Restart). Includes only <code>mods/</code>, <code>world/</code>, <code>usercache.json</code>, <code>ops.json</code>, <code>server.properties</code>, and <code>whitelist.json</code>.
         </p>
         <div id="backups-modal-lock-note" class="alert-box hidden">
-          Restauración bloqueada: debes iniciar el servidor al menos una vez antes de poder restaurar otro backup.
+          Restore locked: you must start the server at least once before restoring another backup.
         </div>
         <div id="backups-list" class="backups-list"></div>
         <div class="modal-actions">
-          <button type="button" class="btn btn-secondary" id="btn-refresh-backups">Actualizar lista</button>
-          <button type="button" class="btn btn-ghost" id="btn-cancel-backups">Cerrar</button>
+          <button type="button" class="btn btn-secondary" id="btn-refresh-backups">Refresh list</button>
+          <button type="button" class="btn btn-ghost" id="btn-cancel-backups">Close</button>
         </div>
       </div>
     </div>
@@ -633,15 +731,18 @@
     <div class="modal-backdrop hidden" id="auto-restart-backup-modal">
       <div class="modal modal-sm">
         <div class="modal-header">
-          <h3>Advertencia de Retención de Backups</h3>
+          <div class="modal-title-group">
+            <span class="ui-icon ui-icon-lg ui-icon-warn" data-icon="warning" aria-hidden="true"></span>
+            <h3>Backup Retention Warning</h3>
+          </div>
         </div>
         <p class="modal-body-text" id="auto-backup-warn-body">
-          Deneb conserva como máximo <strong>2 copias de seguridad</strong> en todo momento. Si activas esta opción, los reinicios automáticos frecuentes crearán backups nuevos de forma periódica y sobrescribirán o eliminarán automáticamente las únicas 2 copias disponibles.
+          Deneb keeps at most <strong>2 backups</strong> at any time. Enabling this option causes frequent automatic restarts to periodically create new backups, automatically overwriting or deleting the existing ones.
         </p>
         <div class="modal-actions">
-          <button type="button" class="btn btn-ghost" id="btn-auto-backup-cancel">Cancelar</button>
+          <button type="button" class="btn btn-ghost" id="btn-auto-backup-cancel">Cancel</button>
           <button type="button" class="btn btn-warning" id="btn-auto-backup-confirm" disabled>
-            Confirmar (5s)
+            Confirm (5s)
           </button>
         </div>
       </div>
@@ -651,12 +752,20 @@
     <div class="modal-backdrop hidden" id="confirm-modal">
       <div class="modal modal-sm">
         <div class="modal-header">
-          <h3 id="confirm-title">Confirmar acción</h3>
+          <div class="modal-title-group">
+            <span
+              class="ui-icon ui-icon-lg ui-icon-warn hidden"
+              id="confirm-warning-icon"
+              data-icon="warning"
+              aria-hidden="true"
+            ></span>
+            <h3 id="confirm-title">Confirm action</h3>
+          </div>
         </div>
         <p class="modal-body-text" id="confirm-message"></p>
         <div class="modal-actions">
-          <button class="btn btn-ghost" id="btn-confirm-cancel">Cancelar</button>
-          <button class="btn btn-warning" id="btn-confirm-ok">Confirmar</button>
+          <button class="btn btn-ghost" id="btn-confirm-cancel">Cancel</button>
+          <button class="btn btn-warning" id="btn-confirm-ok">Confirm</button>
         </div>
       </div>
     </div>

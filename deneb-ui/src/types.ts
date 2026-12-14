@@ -126,9 +126,9 @@ export interface UpdateDaemonConfigRequest {
   java_17_bin: string;
   java_21_bin: string;
   ftp_user: string;
-  auto_restart_enabled: boolean;
-  auto_restart_interval_minutes: number;
-  auto_restart_backup: boolean;
+  auto_restart_enabled?: boolean;
+  auto_restart_interval_minutes?: number;
+  auto_restart_backup?: boolean;
   max_backups?: number;
 }
 

@@ -144,14 +144,15 @@ fn settings_file_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     let dir = app
         .path()
         .app_config_dir()
-        .map_err(|e| format!("No se pudo resolver directorio de configuración: {}", e))?;
-    fs::create_dir_all(&dir).map_err(|e| format!("Error creando directorio config: {}", e))?;
+        .map_err(|e| format!("Failed to resolve configuration directory: {}", e))?;
+    fs::create_dir_all(&dir)
+        .map_err(|e| format!("Failed to create config directory: {}", e))?;
     Ok(dir.join("settings.json"))
 }
 
 fn write_settings_file(path: &PathBuf, settings: &AppSettings) -> Result<(), String> {
     let json = serde_json::to_string_pretty(settings).map_err(|e| e.to_string())?;
-    fs::write(path, json).map_err(|e| format!("Error guardando configuración: {}", e))?;
+    fs::write(path, json).map_err(|e| format!("Failed to save configuration: {}", e))?;
 
     #[cfg(unix)]
     {
@@ -224,7 +225,7 @@ async fn probe_single(
 ) -> Result<EndpointProbeResult, String> {
     let trimmed = normalize_endpoint_url(&base_url);
     if trimmed.is_empty() {
-        return Err(format!("URL {} vacía", mode));
+        return Err(format!("Empty {} URL", mode));
     }
 
     let url = format!("{}/api/health", trimmed);
@@ -238,19 +239,19 @@ async fn probe_single(
     let resp = req
         .send()
         .await
-        .map_err(|e| format!("{} no responde: {}", mode, e))?;
+        .map_err(|e| format!("{} unreachable: {}", mode, e))?;
 
     if !resp.status().is_success() {
-        return Err(format!("{} devolvió HTTP {}", mode, resp.status()));
+        return Err(format!("{} returned HTTP {}", mode, resp.status()));
     }
 
     let health: HealthResponse = resp
         .json()
         .await
-        .map_err(|e| format!("Respuesta inválida en {}: {}", mode, e))?;
+        .map_err(|e| format!("Invalid response from {}: {}", mode, e))?;
 
     if !health.ok {
-        return Err(format!("{} reportó ok=false", mode));
+        return Err(format!("{} reported ok=false", mode));
     }
 
     let host = Url::parse(&trimmed)
@@ -302,7 +303,7 @@ async fn detect_best_endpoint(
 
     if primary.is_empty() {
         return failed_probe(
-            "Configura el endpoint principal para conectar con deneb-daemon.".to_string(),
+            "Configure the primary endpoint to connect to deneb-daemon.".to_string(),
         );
     }
 
@@ -319,7 +320,7 @@ async fn detect_best_endpoint(
         return match probe_single(client, "PRIMARY", primary, auth_token).await {
             Ok(ok) => ok,
             Err(_) => failed_probe(
-                "No se pudo conectar al endpoint principal en 800ms. Verifica que deneb-daemon esté activo."
+                "Could not connect to the primary endpoint within 800ms. Make sure deneb-daemon is running."
                     .to_string(),
             ),
         };
@@ -356,7 +357,7 @@ async fn detect_best_endpoint(
     }
 
     failed_probe(
-        "No se pudo conectar al endpoint principal ni al secundario en 800ms. Verifica que deneb-daemon esté activo."
+        "Could not connect to the primary or secondary endpoint within 800ms. Make sure deneb-daemon is running."
             .to_string(),
     )
 }

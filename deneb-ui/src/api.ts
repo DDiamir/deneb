@@ -181,7 +181,7 @@ export async function detectBestEndpoint(
       server_jar_present: null,
       eula_accepted: null,
       ftp_available: null,
-      error: "Configura el endpoint principal para conectar con deneb-daemon.",
+      error: "Configure the primary endpoint to connect to deneb-daemon.",
     };
   }
 
@@ -214,8 +214,8 @@ export async function detectBestEndpoint(
       eula_accepted: null,
       ftp_available: null,
       error: secondary
-        ? "No se pudo conectar al endpoint principal ni al secundario en 800ms."
-        : "No se pudo conectar al endpoint principal en 800ms.",
+        ? "Could not connect to the primary or secondary endpoint within 800ms."
+        : "Could not connect to the primary endpoint within 800ms.",
     };
   }
 }
@@ -260,7 +260,7 @@ export class DaemonClient {
       const errMsg =
         payload && typeof payload === "object" && "error" in payload
           ? String((payload as { error: unknown }).error)
-          : `Error HTTP ${res.status}`;
+          : `HTTP Error ${res.status}`;
       throw new Error(errMsg);
     }
 
