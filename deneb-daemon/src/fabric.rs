@@ -1,15 +1,9 @@
 use crate::minecraft::{select_java_for_mc, ServerManager};
 use crate::models::{InstalledFabricInfo, ServerStatus};
 use anyhow::{anyhow, bail, Context, Result};
-use chrono::Local;
-use flate2::write::GzEncoder;
-use flate2::Compression;
 use serde::{Deserialize, Serialize};
-use std::fs::{self, File};
-use std::path::{Path, PathBuf};
+use std::fs;
 use std::sync::Arc;
-use tar::Builder;
-use tracing::info;
 
 const FABRIC_META_BASE: &str = "https://meta.fabricmc.net/v2/versions";
 
@@ -50,7 +44,6 @@ pub struct FabricUpdateRequest {
 pub struct FabricUpdateResponse {
     pub ok: bool,
     pub jar_name: String,
-    pub backup_path: Option<String>,
     pub installed: InstalledFabricInfo,
 }
 
@@ -109,30 +102,6 @@ pub async fn fetch_fabric_versions(manager: &ServerManager) -> Result<FabricVers
     })
 }
 
-fn create_world_backup_sync(data_dir: &Path, backups_dir: &Path) -> Result<Option<PathBuf>> {
-    let world_dir = data_dir.join("world");
-    if !world_dir.exists() {
-        return Ok(None);
-    }
-
-    fs::create_dir_all(backups_dir)
-        .with_context(|| format!("No se pudo crear {}", backups_dir.display()))?;
-
-    let stamp = Local::now().format("%Y%m%d-%H%M%S");
-    let archive_path = backups_dir.join(format!("world-backup-{}.tar.gz", stamp));
-
-    let tar_gz = File::create(&archive_path)
-        .with_context(|| format!("No se pudo crear {}", archive_path.display()))?;
-    let enc = GzEncoder::new(tar_gz, Compression::default());
-    let mut tar = Builder::new(enc);
-    tar.append_dir_all("world", &world_dir)
-        .with_context(|| format!("Error empaquetando {}", world_dir.display()))?;
-    let enc = tar.into_inner()?;
-    enc.finish()?;
-
-    Ok(Some(archive_path))
-}
-
 pub async fn update_fabric_server(
     manager: &Arc<ServerManager>,
     req: FabricUpdateRequest,
@@ -173,32 +142,8 @@ pub async fn update_fabric_server(
 
     let cfg = manager.get_config().await;
     let data_dir = cfg.minecraft.data_dir.clone();
-    let backups_dir = cfg.minecraft.backups_dir.clone();
 
-    // 1. Backup world/ -> <backups_dir>/world-backup-*.tar.gz
-    manager
-        .push_system_message("INFO", "Creando backup comprimido de world/ antes de actualizar...")
-        .await;
-
-    let data_dir_clone = data_dir.clone();
-    let backups_dir_clone = backups_dir.clone();
-    let backup_path =
-        tokio::task::spawn_blocking(move || create_world_backup_sync(&data_dir_clone, &backups_dir_clone))
-            .await
-            .context("Error en hilo de backup")??;
-
-    if let Some(ref bp) = backup_path {
-        info!("Backup creado en {}", bp.display());
-        manager
-            .push_system_message("INFO", format!("Backup completado: {}", bp.display()))
-            .await;
-    } else {
-        manager
-            .push_system_message("WARN", "No se encontró carpeta world/, omitiendo backup.")
-            .await;
-    }
-
-    // 2. Download self-contained Fabric server JAR
+    // 1. Download self-contained Fabric server JAR
     let download_url = format!(
         "{}/loader/{}/{}/{}/server/jar",
         FABRIC_META_BASE, mc_version, loader_version, installer_version
@@ -273,7 +218,6 @@ pub async fn update_fabric_server(
     Ok(FabricUpdateResponse {
         ok: true,
         jar_name,
-        backup_path: backup_path.map(|p| p.display().to_string()),
         installed: manager.detect_installed_fabric().await,
     })
 }

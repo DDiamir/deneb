@@ -1,4 +1,5 @@
 mod api;
+mod backups;
 mod config;
 mod fabric;
 mod ftp;

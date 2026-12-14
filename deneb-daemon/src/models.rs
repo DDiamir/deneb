@@ -52,6 +52,21 @@ pub struct FtpInfo {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BackupItem {
+    pub filename: String,
+    pub size_bytes: u64,
+    pub created_at: DateTime<Utc>,
+    pub is_latest: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BackupsListResponse {
+    pub backups: Vec<BackupItem>,
+    pub restore_locked: bool,
+    pub max_backups: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StatusResponse {
     pub status: ServerStatus,
     pub installed_fabric: InstalledFabricInfo,
@@ -66,7 +81,9 @@ pub struct StatusResponse {
     pub data_dir: String,
     pub auto_restart_enabled: bool,
     pub auto_restart_interval_minutes: u64,
+    pub auto_restart_backup: bool,
     pub next_auto_restart_at: Option<u64>,
+    pub restore_locked: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -82,6 +99,7 @@ pub struct DaemonConfigResponse {
     pub ftp_user: String,
     pub auto_restart_enabled: bool,
     pub auto_restart_interval_minutes: u64,
+    pub auto_restart_backup: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -100,6 +118,8 @@ pub struct UpdateDaemonConfigRequest {
     pub auto_restart_enabled: Option<bool>,
     #[serde(default)]
     pub auto_restart_interval_minutes: Option<u64>,
+    #[serde(default)]
+    pub auto_restart_backup: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -119,7 +139,9 @@ pub enum WsEvent {
         data_dir: String,
         auto_restart_enabled: bool,
         auto_restart_interval_minutes: u64,
+        auto_restart_backup: bool,
         next_auto_restart_at: Option<u64>,
+        restore_locked: bool,
         console_history: Vec<ConsoleLine>,
     },
     ConsoleLine {
@@ -136,7 +158,9 @@ pub enum WsEvent {
         data_dir: String,
         auto_restart_enabled: bool,
         auto_restart_interval_minutes: u64,
+        auto_restart_backup: bool,
         next_auto_restart_at: Option<u64>,
+        restore_locked: bool,
     },
     Metrics {
         metrics: MetricsSnapshot,

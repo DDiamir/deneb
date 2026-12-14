@@ -29,7 +29,12 @@ pub fn build_router(state: AppState) -> Router {
         .route("/server/start", post(start_server))
         .route("/server/stop", post(stop_server))
         .route("/server/restart", post(restart_server))
+        .route("/server/stop-backup", post(stop_server_with_backup))
+        .route("/server/restart-backup", post(restart_server_with_backup))
         .route("/server/command", post(send_command))
+        .route("/backups", get(list_backups))
+        .route("/backups/restore", post(restore_backup))
+        .route("/backups/{filename}", delete(delete_backup))
         .route("/maintenance/enable", post(enable_maintenance))
         .route("/maintenance/disable", post(disable_maintenance))
         .route("/players", get(get_players))
@@ -180,6 +185,74 @@ async fn restart_server(State(state): State<AppState>) -> Response {
         }))
         .into_response(),
         Err(e) => api_error(StatusCode::CONFLICT, e),
+    }
+}
+
+async fn stop_server_with_backup(State(state): State<AppState>) -> Response {
+    match state.stop_server_with_backup().await {
+        Ok(backup) => Json(json!({
+            "ok": true,
+            "status": state.runtime.read().await.status,
+            "backup": backup,
+        }))
+        .into_response(),
+        Err(e) => api_error(StatusCode::CONFLICT, e),
+    }
+}
+
+async fn restart_server_with_backup(State(state): State<AppState>) -> Response {
+    match state.restart_server_with_backup().await {
+        Ok(backup) => Json(json!({
+            "ok": true,
+            "status": state.runtime.read().await.status,
+            "backup": backup,
+        }))
+        .into_response(),
+        Err(e) => api_error(StatusCode::CONFLICT, e),
+    }
+}
+
+async fn list_backups(State(state): State<AppState>) -> Response {
+    match state.list_backups().await {
+        Ok(resp) => Json(resp).into_response(),
+        Err(e) => api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
+    }
+}
+
+#[derive(Deserialize)]
+struct RestoreBackupBody {
+    filename: String,
+}
+
+async fn restore_backup(
+    State(state): State<AppState>,
+    Json(body): Json<RestoreBackupBody>,
+) -> Response {
+    match state.restore_backup(&body.filename).await {
+        Ok(()) => Json(json!({
+            "ok": true,
+            "restore_locked": true,
+        }))
+        .into_response(),
+        Err(e) => {
+            let msg = e.to_string();
+            let code = if msg.contains("OFFLINE") || msg.contains("bloqueada") {
+                StatusCode::CONFLICT
+            } else {
+                StatusCode::BAD_REQUEST
+            };
+            api_error(code, msg)
+        }
+    }
+}
+
+async fn delete_backup(
+    State(state): State<AppState>,
+    AxumPath(filename): AxumPath<String>,
+) -> Response {
+    match state.delete_backup(&filename).await {
+        Ok(()) => Json(json!({ "ok": true })).into_response(),
+        Err(e) => api_error(StatusCode::BAD_REQUEST, e),
     }
 }
 

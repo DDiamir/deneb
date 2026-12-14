@@ -47,6 +47,8 @@ pub struct MinecraftConfig {
     pub auto_restart_enabled: bool,
     #[serde(default = "default_auto_restart_interval_minutes")]
     pub auto_restart_interval_minutes: u64,
+    #[serde(default)]
+    pub auto_restart_backup: bool,
     #[serde(default = "default_jvm_args")]
     pub jvm_args: Vec<String>,
 }
@@ -297,6 +299,7 @@ impl AppConfig {
                 stop_timeout_secs: default_stop_timeout(),
                 auto_restart_enabled: false,
                 auto_restart_interval_minutes: default_auto_restart_interval_minutes(),
+                auto_restart_backup: false,
                 jvm_args: default_jvm_args(),
             },
             ftp: FtpConfig::default(),
@@ -505,6 +508,7 @@ backups_dir = "~/deneb/backups"
         let cfg: AppConfig = toml::from_str(legacy_toml).expect("legacy toml should parse");
         assert!(!cfg.minecraft.auto_restart_enabled);
         assert_eq!(cfg.minecraft.auto_restart_interval_minutes, 360);
+        assert!(!cfg.minecraft.auto_restart_backup);
         assert_eq!(
             cfg.minecraft.java_8_bin,
             PathBuf::from("/opt/temurin-8-jre/bin/java")

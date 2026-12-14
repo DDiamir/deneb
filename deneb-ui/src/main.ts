@@ -9,6 +9,7 @@ import {
 } from "./api";
 import type {
   AppSettings,
+  BackupItem,
   ConsoleLine,
   DaemonConfigResponse,
   EndpointProbeResult,
@@ -45,7 +46,10 @@ interface AppState {
   dataDir: string;
   autoRestartEnabled: boolean;
   autoRestartIntervalMinutes: number;
+  autoRestartBackup: boolean;
   nextAutoRestartAt: number | null;
+  restoreLocked: boolean;
+  backups: BackupItem[];
   consoleLines: ConsoleLine[];
   commandHistory: string[];
   historyIndex: number;
@@ -79,7 +83,10 @@ const state: AppState = {
   dataDir: "",
   autoRestartEnabled: false,
   autoRestartIntervalMinutes: 360,
+  autoRestartBackup: false,
   nextAutoRestartAt: null,
+  restoreLocked: false,
+  backups: [],
   consoleLines: [],
   commandHistory: [],
   historyIndex: -1,
@@ -335,6 +342,9 @@ function renderStatusAndControls(): void {
   const btnStart = $<HTMLButtonElement>("btn-start");
   const btnStop = $<HTMLButtonElement>("btn-stop");
   const btnRestart = $<HTMLButtonElement>("btn-restart");
+  const btnStopBackup = $<HTMLButtonElement>("btn-stop-backup");
+  const btnRestartBackup = $<HTMLButtonElement>("btn-restart-backup");
+  const btnRestoreBackup = $<HTMLButtonElement>("btn-restore-backup");
   const btnMaintEnable = $<HTMLButtonElement>("btn-maintenance-enable");
   const btnMaintDisable = $<HTMLButtonElement>("btn-maintenance-disable");
   const ftpHint = $("ftp-unavailable-hint");
@@ -344,6 +354,26 @@ function renderStatusAndControls(): void {
     !connected || state.busyAction || (st !== "ONLINE" && st !== "STARTING");
   btnRestart.disabled =
     !connected || state.busyAction || (st !== "ONLINE" && st !== "STARTING");
+  btnStopBackup.disabled =
+    !connected || state.busyAction || st === "STOPPING" || st === "MAINTENANCE_FTP";
+  btnRestartBackup.disabled =
+    !connected || state.busyAction || (st !== "ONLINE" && st !== "STARTING");
+
+  const restoreBlockedByState = st !== "OFFLINE";
+  const restoreBlockedByLock = state.restoreLocked;
+  btnRestoreBackup.disabled =
+    !connected || state.busyAction || restoreBlockedByState || restoreBlockedByLock;
+  if (!connected) {
+    btnRestoreBackup.title = "Conéctate a un servidor para restaurar backups";
+  } else if (restoreBlockedByState) {
+    btnRestoreBackup.title =
+      "Disponible únicamente cuando el servidor está completamente apagado (OFFLINE)";
+  } else if (restoreBlockedByLock) {
+    btnRestoreBackup.title =
+      "Bloqueado tras restaurar: inicia y ejecuta el servidor nuevamente antes de restaurar otra copia";
+  } else {
+    btnRestoreBackup.title = "Listar y restaurar copias de seguridad disponibles";
+  }
 
   const ftpBlocked = connected && !state.ftpAvailable;
   btnMaintEnable.disabled =
@@ -841,7 +871,10 @@ function resetServerRuntimeView(): void {
   state.dataDir = "";
   state.autoRestartEnabled = false;
   state.autoRestartIntervalMinutes = 360;
+  state.autoRestartBackup = false;
   state.nextAutoRestartAt = null;
+  state.restoreLocked = false;
+  state.backups = [];
   state.consoleLines = [];
   state.players = { online: [], whitelist: [], ops: [] };
   state.mods = [];
@@ -953,7 +986,9 @@ function handleWsEvent(ev: WsEvent): void {
       state.dataDir = ev.data_dir;
       state.autoRestartEnabled = ev.auto_restart_enabled;
       state.autoRestartIntervalMinutes = ev.auto_restart_interval_minutes;
+      state.autoRestartBackup = ev.auto_restart_backup;
       state.nextAutoRestartAt = ev.next_auto_restart_at;
+      state.restoreLocked = ev.restore_locked;
       state.players.online = ev.online_players;
       state.consoleLines = ev.console_history.slice(-MAX_RENDERED_LINES);
       renderMetrics(ev.metrics);
@@ -975,7 +1010,9 @@ function handleWsEvent(ev: WsEvent): void {
       state.dataDir = ev.data_dir;
       state.autoRestartEnabled = ev.auto_restart_enabled;
       state.autoRestartIntervalMinutes = ev.auto_restart_interval_minutes;
+      state.autoRestartBackup = ev.auto_restart_backup;
       state.nextAutoRestartAt = ev.next_auto_restart_at;
+      state.restoreLocked = ev.restore_locked;
       renderStatusAndControls();
       break;
     case "metrics":
@@ -1010,7 +1047,9 @@ async function refreshAllAuxiliaryTabs(): Promise<void> {
     state.dataDir = status.data_dir;
     state.autoRestartEnabled = status.auto_restart_enabled;
     state.autoRestartIntervalMinutes = status.auto_restart_interval_minutes;
+    state.autoRestartBackup = status.auto_restart_backup;
     state.nextAutoRestartAt = status.next_auto_restart_at;
+    state.restoreLocked = status.restore_locked;
     state.players = players;
     state.mods = mods;
     state.properties = props;
@@ -1121,14 +1160,20 @@ function closeSettingsModal(): void {
   $("settings-modal").classList.add("hidden");
 }
 
-function applyAutoRestartToForm(enabled: boolean, intervalMinutes: number): void {
+function applyAutoRestartToForm(
+  enabled: boolean,
+  intervalMinutes: number,
+  autoBackup: boolean,
+): void {
   const safeMinutes = Math.max(2, Math.floor(intervalMinutes || 360));
   const cb = $<HTMLInputElement>("daemon-auto-restart-enabled");
   const preset = $<HTMLSelectElement>("daemon-auto-restart-preset");
   const valueInp = $<HTMLInputElement>("daemon-auto-restart-value");
   const unitSel = $<HTMLSelectElement>("daemon-auto-restart-unit");
+  const backupCb = $<HTMLInputElement>("daemon-auto-restart-backup");
 
   cb.checked = enabled;
+  backupCb.checked = autoBackup;
 
   if (AUTO_RESTART_PRESETS.has(safeMinutes)) {
     preset.value = String(safeMinutes);
@@ -1158,12 +1203,14 @@ function syncAutoRestartControlsDisabled(formEnabled: boolean): void {
   const preset = $<HTMLSelectElement>("daemon-auto-restart-preset");
   const valueInp = $<HTMLInputElement>("daemon-auto-restart-value");
   const unitSel = $<HTMLSelectElement>("daemon-auto-restart-unit");
+  const backupCb = $<HTMLInputElement>("daemon-auto-restart-backup");
 
   cb.disabled = !formEnabled;
   const subDisabled = !formEnabled || !cb.checked;
   preset.disabled = subDisabled;
   valueInp.disabled = subDisabled;
   unitSel.disabled = subDisabled;
+  backupCb.disabled = subDisabled;
 }
 
 async function populateDaemonConfigForm(): Promise<void> {
@@ -1205,7 +1252,11 @@ async function populateDaemonConfigForm(): Promise<void> {
     $<HTMLInputElement>("daemon-java17").value = cfg.java_17_bin;
     $<HTMLInputElement>("daemon-java21").value = cfg.java_21_bin;
     $<HTMLInputElement>("daemon-ftp-user").value = cfg.ftp_user;
-    applyAutoRestartToForm(cfg.auto_restart_enabled, cfg.auto_restart_interval_minutes);
+    applyAutoRestartToForm(
+      cfg.auto_restart_enabled,
+      cfg.auto_restart_interval_minutes,
+      cfg.auto_restart_backup,
+    );
 
     const hintEl = $("daemon-ram-hint");
     hintEl.innerHTML = `RAM física del host: <strong></strong> · Límite efectivo actual: <code></code>`;
@@ -1269,6 +1320,189 @@ async function testConnectionFromModal(): Promise<void> {
   } finally {
     btn.disabled = false;
   }
+}
+
+// ---------------------------------------------------------------------------
+// Backups Modal & Auto-Restart Backup 5s Warning Modal
+// ---------------------------------------------------------------------------
+
+let autoRestartBackupCountdownTimer: number | null = null;
+let autoRestartBackupResolver: ((confirmed: boolean) => void) | null = null;
+
+function closeAutoRestartBackupWarning(confirmed: boolean): void {
+  if (autoRestartBackupCountdownTimer !== null) {
+    window.clearInterval(autoRestartBackupCountdownTimer);
+    autoRestartBackupCountdownTimer = null;
+  }
+  $("auto-restart-backup-modal").classList.add("hidden");
+  if (autoRestartBackupResolver) {
+    const resolve = autoRestartBackupResolver;
+    autoRestartBackupResolver = null;
+    resolve(confirmed);
+  }
+}
+
+function askAutoRestartBackupConfirmation(): Promise<boolean> {
+  if (autoRestartBackupCountdownTimer !== null) {
+    window.clearInterval(autoRestartBackupCountdownTimer);
+    autoRestartBackupCountdownTimer = null;
+  }
+
+  let remaining = 5;
+  const confirmBtn = $<HTMLButtonElement>("btn-auto-backup-confirm");
+  confirmBtn.disabled = true;
+  confirmBtn.textContent = `Confirmar (${remaining}s)`;
+  $("auto-restart-backup-modal").classList.remove("hidden");
+
+  autoRestartBackupCountdownTimer = window.setInterval(() => {
+    remaining -= 1;
+    if (remaining <= 0) {
+      if (autoRestartBackupCountdownTimer !== null) {
+        window.clearInterval(autoRestartBackupCountdownTimer);
+        autoRestartBackupCountdownTimer = null;
+      }
+      confirmBtn.disabled = false;
+      confirmBtn.textContent = "Confirmar (0s)";
+    } else {
+      confirmBtn.textContent = `Confirmar (${remaining}s)`;
+    }
+  }, 1000);
+
+  return new Promise((resolve) => {
+    autoRestartBackupResolver = resolve;
+  });
+}
+
+function formatBackupTimestamp(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleString([], {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+}
+
+function renderBackupsList(): void {
+  const container = $("backups-list");
+  const lockNote = $("backups-modal-lock-note");
+  lockNote.classList.toggle("hidden", !state.restoreLocked);
+
+  container.innerHTML = "";
+  if (state.backups.length === 0) {
+    container.innerHTML = `<div class="empty-state">No hay copias de seguridad disponibles en este servidor.</div>`;
+    return;
+  }
+
+  for (const item of state.backups) {
+    const row = document.createElement("div");
+    row.className = `backup-row${item.is_latest ? " backup-row-latest" : ""}`;
+
+    const info = document.createElement("div");
+    info.className = "backup-info";
+
+    const titleLine = document.createElement("div");
+    titleLine.className = "backup-title-line";
+
+    const nameEl = document.createElement("span");
+    nameEl.className = "backup-filename";
+    nameEl.textContent = item.filename;
+    titleLine.appendChild(nameEl);
+
+    if (item.is_latest) {
+      const latestBadge = document.createElement("span");
+      latestBadge.className = "backup-latest-badge";
+      latestBadge.textContent = "Más reciente";
+      titleLine.appendChild(latestBadge);
+    }
+
+    const meta = document.createElement("div");
+    meta.className = "backup-meta";
+    meta.textContent = `Fecha: ${formatBackupTimestamp(item.created_at)} · Tamaño: ${formatSize(item.size_bytes)}`;
+
+    info.append(titleLine, meta);
+
+    const actions = document.createElement("div");
+    actions.className = "backup-actions";
+
+    const btnRestore = document.createElement("button");
+    btnRestore.type = "button";
+    btnRestore.className = "btn btn-primary btn-sm";
+    btnRestore.textContent = "Restaurar";
+    btnRestore.disabled =
+      state.busyAction || state.status !== "OFFLINE" || state.restoreLocked;
+    btnRestore.onclick = async () => {
+      const ok = await askConfirm(
+        "Restaurar copia de seguridad",
+        `Se reemplazarán en el servidor los elementos respaldados (mods/, world/, usercache.json, ops.json, server.properties, whitelist.json) con el contenido de:\n\n${item.filename}\n\nTras restaurar, el botón "Restaurar Backup" quedará bloqueado hasta el próximo encendido del servidor.`,
+        "Restaurar ahora",
+      );
+      if (!ok) return;
+
+      await runApiAction(async (c) => {
+        showToast(`Restaurando ${item.filename}...`, "info");
+        await c.restoreBackup(item.filename);
+        state.restoreLocked = true;
+        closeBackupsModal();
+        await refreshAllAuxiliaryTabs();
+        showToast(
+          `Backup ${item.filename} restaurado. Inicia el servidor antes de restaurar nuevamente.`,
+          "success",
+        );
+      });
+    };
+
+    const btnDelete = document.createElement("button");
+    btnDelete.type = "button";
+    btnDelete.className = "btn btn-danger btn-sm";
+    btnDelete.textContent = "Eliminar";
+    btnDelete.disabled = state.busyAction;
+    btnDelete.onclick = async () => {
+      const ok = await askConfirm(
+        "Eliminar copia de seguridad",
+        `¿Seguro que deseas eliminar permanentemente "${item.filename}"?`,
+        "Eliminar",
+      );
+      if (!ok) return;
+
+      await runApiAction(async (c) => {
+        await c.deleteBackup(item.filename);
+        await loadBackupsModalData();
+        showToast(`Copia eliminada: ${item.filename}`, "info");
+      });
+    };
+
+    actions.append(btnRestore, btnDelete);
+    row.append(info, actions);
+    container.appendChild(row);
+  }
+}
+
+async function loadBackupsModalData(): Promise<void> {
+  if (!state.client) return;
+  try {
+    const res = await state.client.listBackups();
+    state.backups = res.backups;
+    state.restoreLocked = res.restore_locked;
+    renderStatusAndControls();
+    renderBackupsList();
+  } catch (e) {
+    showToast(`Error cargando backups: ${(e as Error).message}`, "error");
+  }
+}
+
+async function openBackupsModal(): Promise<void> {
+  if (!state.client) return;
+  $("backups-modal").classList.remove("hidden");
+  $("backups-list").innerHTML = `<div class="empty-state">Cargando copias de seguridad...</div>`;
+  await loadBackupsModalData();
+}
+
+function closeBackupsModal(): void {
+  $("backups-modal").classList.add("hidden");
 }
 
 // ---------------------------------------------------------------------------
@@ -1414,6 +1648,26 @@ function wireEvents(): void {
     syncAutoRestartControlsDisabled(Boolean(state.client));
   });
 
+  const autoBackupCheckbox = $<HTMLInputElement>("daemon-auto-restart-backup");
+  autoBackupCheckbox.addEventListener("change", async () => {
+    if (!autoBackupCheckbox.checked) {
+      return;
+    }
+    // Revert immediately until user finishes the mandatory 5s warning confirmation
+    autoBackupCheckbox.checked = false;
+    const confirmed = await askAutoRestartBackupConfirmation();
+    if (confirmed) {
+      autoBackupCheckbox.checked = true;
+    }
+  });
+
+  $("btn-auto-backup-cancel").addEventListener("click", () =>
+    closeAutoRestartBackupWarning(false),
+  );
+  $("btn-auto-backup-confirm").addEventListener("click", () =>
+    closeAutoRestartBackupWarning(true),
+  );
+
   $<HTMLSelectElement>("daemon-auto-restart-preset").addEventListener("change", (e) => {
     const val = (e.target as HTMLSelectElement).value;
     if (val === "custom") return;
@@ -1439,6 +1693,7 @@ function wireEvents(): void {
     e.preventDefault();
     const autoEnabled = $<HTMLInputElement>("daemon-auto-restart-enabled").checked;
     const autoMinutes = readAutoRestartIntervalMinutes();
+    const autoBackup = $<HTMLInputElement>("daemon-auto-restart-backup").checked;
 
     if (autoEnabled && autoMinutes < 2) {
       showToast(
@@ -1459,12 +1714,14 @@ function wireEvents(): void {
         ftp_user: $<HTMLInputElement>("daemon-ftp-user").value.trim(),
         auto_restart_enabled: autoEnabled,
         auto_restart_interval_minutes: autoMinutes > 0 ? autoMinutes : 360,
+        auto_restart_backup: autoBackup,
       });
       state.daemonConfig = updated;
       state.memory = updated.effective_memory;
       state.dataDir = updated.data_dir;
       state.autoRestartEnabled = updated.auto_restart_enabled;
       state.autoRestartIntervalMinutes = updated.auto_restart_interval_minutes;
+      state.autoRestartBackup = updated.auto_restart_backup;
       await populateDaemonConfigForm();
       renderStatusAndControls();
       showToast(
@@ -1511,9 +1768,9 @@ function wireEvents(): void {
 
   $("btn-stop").addEventListener("click", async () => {
     const ok = await askConfirm(
-      "Apagar servidor",
-      "Se ejecutará save-all y stop para guardar el mundo limpiamente antes de detener Java.",
-      "Apagar",
+      "Detener servidor (Stop)",
+      "Se ejecutará save-all y stop para guardar el mundo limpiamente antes de detener Java (sin crear copia de seguridad).",
+      "Stop",
     );
     if (!ok) return;
     await runApiAction(async (c) => {
@@ -1524,9 +1781,9 @@ function wireEvents(): void {
 
   $("btn-restart").addEventListener("click", async () => {
     const ok = await askConfirm(
-      "Reiniciar servidor",
-      "Se guardará el mundo, se detendrá Java y volverá a arrancar automáticamente.",
-      "Reiniciar",
+      "Reiniciar servidor (Restart)",
+      "Se guardará el mundo, se detendrá Java y volverá a arrancar automáticamente (sin crear copia de seguridad).",
+      "Restart",
     );
     if (!ok) return;
     await runApiAction(async (c) => {
@@ -1534,6 +1791,39 @@ function wireEvents(): void {
       showToast("Reiniciando servidor Minecraft...", "info");
     });
   });
+
+  $("btn-stop-backup").addEventListener("click", async () => {
+    const msg =
+      state.status === "OFFLINE"
+        ? "Se creará una copia de seguridad .tar.gz con el servidor detenido (se conservarán como máximo los 2 backups más recientes)."
+        : "Se ejecutará save-all y stop y, una vez detenido Java por completo, se creará una copia de seguridad .tar.gz (máximo 2 backups conservados).";
+    const ok = await askConfirm("Stop - Backup", msg, "Stop y Backup");
+    if (!ok) return;
+    await runApiAction(async (c) => {
+      showToast("Deteniendo servidor y creando copia de seguridad...", "info");
+      const res = await c.stopServerWithBackup();
+      showToast(`Backup creado: ${res.backup.filename}`, "success");
+    });
+  });
+
+  $("btn-restart-backup").addEventListener("click", async () => {
+    const ok = await askConfirm(
+      "Restart - Backup",
+      "Se detendrá el servidor limpiamente, se creará una copia de seguridad .tar.gz (conservando máximo 2 backups) y al finalizar se volverá a iniciar Minecraft automáticamente.",
+      "Restart con Backup",
+    );
+    if (!ok) return;
+    await runApiAction(async (c) => {
+      showToast("Deteniendo, respaldando y reiniciando servidor...", "info");
+      const res = await c.restartServerWithBackup();
+      showToast(`Backup ${res.backup.filename} listo. Servidor iniciando...`, "success");
+    });
+  });
+
+  $("btn-restore-backup").addEventListener("click", () => void openBackupsModal());
+  $("btn-close-backups").addEventListener("click", closeBackupsModal);
+  $("btn-cancel-backups").addEventListener("click", closeBackupsModal);
+  $("btn-refresh-backups").addEventListener("click", () => void loadBackupsModalData());
 
   // Maintenance FTP Mode
   $("btn-maintenance-enable").addEventListener("click", async () => {
@@ -1698,21 +1988,18 @@ function wireEvents(): void {
 
     const ok = await askConfirm(
       "Instalar / Actualizar servidor Fabric",
-      `Si existe una carpeta world/, se creará primero un backup .tar.gz en el directorio de backups del servidor.\nLuego se descargará Fabric MC ${mc} (Loader ${loader}, Installer ${installer}) en ${state.dataDir || "~/deneb/server"}.\n\nRuntime Java automático: ${predictJavaForMc(mc)}`,
+      `Se descargará Fabric MC ${mc} (Loader ${loader}, Installer ${installer}) en ${state.dataDir || "~/deneb/server"} y se reemplazará el JAR anterior.\n\nRuntime Java automático: ${predictJavaForMc(mc)}`,
       "Instalar / Actualizar",
     );
     if (!ok) return;
 
     await runApiAction(async (c) => {
-      showToast("Preparando backup y descargando Fabric...", "info");
+      showToast("Descargando Fabric...", "info");
       const res = await c.updateFabric(mc, loader, installer);
       state.installedFabric = res.installed;
       state.serverJarPresent = Boolean(res.installed.jar_name);
       renderStatusAndControls();
-      showToast(
-        `Fabric instalado: ${res.jar_name}${res.backup_path ? " (backup creado)" : ""}`,
-        "success",
-      );
+      showToast(`Fabric instalado: ${res.jar_name}`, "success");
     });
   });
 }

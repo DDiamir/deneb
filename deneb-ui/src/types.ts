@@ -69,6 +69,19 @@ export interface FtpInfo {
   relative_dir?: string;
 }
 
+export interface BackupItem {
+  filename: string;
+  size_bytes: number;
+  created_at: string;
+  is_latest: boolean;
+}
+
+export interface BackupsListResponse {
+  backups: BackupItem[];
+  restore_locked: boolean;
+  max_backups: number;
+}
+
 export interface StatusResponse {
   status: ServerStatus;
   installed_fabric: InstalledFabricInfo;
@@ -83,7 +96,9 @@ export interface StatusResponse {
   data_dir: string;
   auto_restart_enabled: boolean;
   auto_restart_interval_minutes: number;
+  auto_restart_backup: boolean;
   next_auto_restart_at: number | null;
+  restore_locked: boolean;
 }
 
 export interface DaemonConfigResponse {
@@ -98,6 +113,7 @@ export interface DaemonConfigResponse {
   ftp_user: string;
   auto_restart_enabled: boolean;
   auto_restart_interval_minutes: number;
+  auto_restart_backup: boolean;
 }
 
 export interface UpdateDaemonConfigRequest {
@@ -110,6 +126,7 @@ export interface UpdateDaemonConfigRequest {
   ftp_user: string;
   auto_restart_enabled: boolean;
   auto_restart_interval_minutes: number;
+  auto_restart_backup: boolean;
 }
 
 export type WsEvent =
@@ -128,7 +145,9 @@ export type WsEvent =
       data_dir: string;
       auto_restart_enabled: boolean;
       auto_restart_interval_minutes: number;
+      auto_restart_backup: boolean;
       next_auto_restart_at: number | null;
+      restore_locked: boolean;
       console_history: ConsoleLine[];
     }
   | {
@@ -147,7 +166,9 @@ export type WsEvent =
       data_dir: string;
       auto_restart_enabled: boolean;
       auto_restart_interval_minutes: number;
+      auto_restart_backup: boolean;
       next_auto_restart_at: number | null;
+      restore_locked: boolean;
     }
   | {
       type: "metrics";
@@ -207,6 +228,5 @@ export interface FabricVersionsResponse {
 export interface FabricUpdateResponse {
   ok: boolean;
   jar_name: string;
-  backup_path: string | null;
   installed: InstalledFabricInfo;
 }

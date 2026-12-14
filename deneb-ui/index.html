@@ -70,17 +70,26 @@
         </div>
       </header>
 
-      <!-- Server Lifecycle & Maintenance Control Strip -->
+      <!-- Server Lifecycle & Backup Control Strip -->
       <section class="control-strip">
         <div class="control-group">
           <button class="btn btn-success" id="btn-start">
-            <span class="btn-dot"></span> Encender
+            <span class="btn-dot"></span> Iniciar
           </button>
           <button class="btn btn-danger" id="btn-stop">
-            Apagar
+            Stop
           </button>
           <button class="btn btn-secondary" id="btn-restart">
-            Reiniciar
+            Restart
+          </button>
+          <button class="btn btn-danger-outline" id="btn-stop-backup">
+            Stop - Backup
+          </button>
+          <button class="btn btn-primary-outline" id="btn-restart-backup">
+            Restart - Backup
+          </button>
+          <button class="btn btn-info-outline" id="btn-restore-backup">
+            Restaurar Backup
           </button>
         </div>
 
@@ -331,7 +340,7 @@
           <div class="panel-header">
             <div>
               <h2>Actualizador de Fabric</h2>
-              <p class="muted-text">Descarga JAR autocontenido oficial desde <code>meta.fabricmc.net</code> con backup automático de <code>world/</code></p>
+              <p class="muted-text">Descarga JAR autocontenido oficial desde <code>meta.fabricmc.net</code></p>
             </div>
             <button class="btn btn-secondary btn-sm" id="btn-fabric-refresh">Actualizar lista</button>
           </div>
@@ -390,7 +399,7 @@
                 </div>
 
                 <button class="btn btn-primary" id="btn-fabric-update">
-                  Crear backup de world/ y Actualizar Fabric
+                  Instalar / Actualizar Fabric
                 </button>
               </div>
             </div>
@@ -562,6 +571,11 @@
             <small class="muted-text">
               Solo corre mientras el servidor está <strong>ONLINE</strong> (mínimo 2 minutos). Antes de reiniciar ejecutará <code>save-all</code> y enviará avisos en el chat a <strong>1 min</strong>, <strong>30s</strong>, <strong>15s</strong> y <strong>5, 4, 3, 2, 1s</strong>.
             </small>
+
+            <label class="checkbox-label auto-restart-backup-check">
+              <input type="checkbox" id="daemon-auto-restart-backup" />
+              Crear copia de seguridad antes de cada reinicio automático
+            </label>
           </div>
 
           <div class="modal-actions">
@@ -571,6 +585,47 @@
             </button>
           </div>
         </form>
+      </div>
+    </div>
+
+    <!-- Backups Restore / Delete Modal -->
+    <div class="modal-backdrop hidden" id="backups-modal">
+      <div class="modal modal-lg">
+        <div class="modal-header">
+          <div class="modal-title-group">
+            <h3>Restaurar Copia de Seguridad</h3>
+          </div>
+          <button class="btn-icon" id="btn-close-backups">&times;</button>
+        </div>
+        <p class="muted-text">
+          Copias almacenadas en el servidor (máximo 2; la más reciente aparece primero). Solo incluye <code>mods/</code>, <code>world/</code>, <code>usercache.json</code>, <code>ops.json</code>, <code>server.properties</code> y <code>whitelist.json</code>.
+        </p>
+        <div id="backups-modal-lock-note" class="alert-box hidden">
+          Restauración bloqueada: debes iniciar el servidor al menos una vez antes de poder restaurar otro backup.
+        </div>
+        <div id="backups-list" class="backups-list"></div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-secondary" id="btn-refresh-backups">Actualizar lista</button>
+          <button type="button" class="btn btn-ghost" id="btn-cancel-backups">Cerrar</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Auto-Restart Backup Warning Modal (5s mandatory countdown) -->
+    <div class="modal-backdrop hidden" id="auto-restart-backup-modal">
+      <div class="modal modal-sm">
+        <div class="modal-header">
+          <h3>Advertencia de Retención de Backups</h3>
+        </div>
+        <p class="modal-body-text">
+          Deneb conserva como máximo <strong>2 copias de seguridad</strong> en todo momento. Si activas esta opción, los reinicios automáticos frecuentes crearán backups nuevos de forma periódica y sobrescribirán o eliminarán automáticamente las únicas 2 copias disponibles.
+        </p>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-ghost" id="btn-auto-backup-cancel">Cancelar</button>
+          <button type="button" class="btn btn-warning" id="btn-auto-backup-confirm" disabled>
+            Confirmar (5s)
+          </button>
+        </div>
       </div>
     </div>
 

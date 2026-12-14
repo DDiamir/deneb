@@ -1,6 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
   AppSettings,
+  BackupItem,
+  BackupsListResponse,
   DaemonConfigResponse,
   EndpointProbeResult,
   FabricUpdateResponse,
@@ -294,6 +296,31 @@ export class DaemonClient {
 
   restartServer(): Promise<{ ok: boolean }> {
     return this.request("/api/server/restart", { method: "POST" });
+  }
+
+  stopServerWithBackup(): Promise<{ ok: boolean; backup: BackupItem }> {
+    return this.request("/api/server/stop-backup", { method: "POST" });
+  }
+
+  restartServerWithBackup(): Promise<{ ok: boolean; backup: BackupItem }> {
+    return this.request("/api/server/restart-backup", { method: "POST" });
+  }
+
+  listBackups(): Promise<BackupsListResponse> {
+    return this.request("/api/backups");
+  }
+
+  restoreBackup(filename: string): Promise<{ ok: boolean; restore_locked: boolean }> {
+    return this.request("/api/backups/restore", {
+      method: "POST",
+      body: JSON.stringify({ filename }),
+    });
+  }
+
+  deleteBackup(filename: string): Promise<{ ok: boolean }> {
+    return this.request(`/api/backups/${encodeURIComponent(filename)}`, {
+      method: "DELETE",
+    });
   }
 
   sendCommand(command: string): Promise<{ ok: boolean }> {

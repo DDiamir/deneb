@@ -1,11 +1,13 @@
+use crate::backups;
 use crate::config::{
     compute_next_restart_timestamp, expand_tilde, host_total_ram_mb, relative_to_home,
     validate_auto_restart, validate_memory_setting, AppConfig, MinecraftConfig,
 };
 use crate::ftp;
 use crate::models::{
-    ConsoleLine, DaemonConfigResponse, FtpInfo, InstalledFabricInfo, MetricsSnapshot,
-    ServerStatus, StatusResponse, UpdateDaemonConfigRequest, WsEvent,
+    BackupItem, BackupsListResponse, ConsoleLine, DaemonConfigResponse, FtpInfo,
+    InstalledFabricInfo, MetricsSnapshot, ServerStatus, StatusResponse,
+    UpdateDaemonConfigRequest, WsEvent,
 };
 use anyhow::{anyhow, bail, Context, Result};
 use chrono::{DateTime, Utc};
@@ -53,6 +55,7 @@ pub struct RuntimeState {
     pub pid: Option<u32>,
     pub started_at: Option<DateTime<Utc>>,
     pub next_auto_restart_at: Option<u64>,
+    pub restore_locked: bool,
     pub online_players: BTreeSet<String>,
     pub latest_metrics: MetricsSnapshot,
     pub kill_tx: Option<oneshot::Sender<()>>,
@@ -69,6 +72,7 @@ impl Default for RuntimeState {
             pid: None,
             started_at: None,
             next_auto_restart_at: None,
+            restore_locked: false,
             online_players: BTreeSet::new(),
             latest_metrics: MetricsSnapshot {
                 timestamp: Utc::now(),
@@ -95,7 +99,8 @@ impl ServerManager {
     pub async fn new(config_path: PathBuf, config: AppConfig) -> Arc<Self> {
         let (ws_tx, _) = broadcast::channel(1024);
         let ftp_avail = ftp::check_ftp_available(&config.ftp).await;
-        let rt = RuntimeState::default();
+        let mut rt = RuntimeState::default();
+        rt.restore_locked = backups::is_restore_locked(&config.minecraft.backups_dir);
 
         let http_client = reqwest::Client::builder()
             .user_agent("deneb-daemon/0.1.0")
@@ -195,7 +200,9 @@ impl ServerManager {
             data_dir: cfg.minecraft.data_dir.display().to_string(),
             auto_restart_enabled: cfg.minecraft.auto_restart_enabled,
             auto_restart_interval_minutes: cfg.minecraft.auto_restart_interval_minutes,
+            auto_restart_backup: cfg.minecraft.auto_restart_backup,
             next_auto_restart_at,
+            restore_locked: rt.restore_locked,
         }
     }
 
@@ -229,7 +236,9 @@ impl ServerManager {
             data_dir: cfg.minecraft.data_dir.display().to_string(),
             auto_restart_enabled: cfg.minecraft.auto_restart_enabled,
             auto_restart_interval_minutes: cfg.minecraft.auto_restart_interval_minutes,
+            auto_restart_backup: cfg.minecraft.auto_restart_backup,
             next_auto_restart_at,
+            restore_locked: rt.restore_locked,
             console_history: rt.console_buffer.iter().cloned().collect(),
         }
     }
@@ -250,6 +259,7 @@ impl ServerManager {
             ftp_user: cfg.ftp.ftp_user.clone(),
             auto_restart_enabled: cfg.minecraft.auto_restart_enabled,
             auto_restart_interval_minutes: cfg.minecraft.auto_restart_interval_minutes,
+            auto_restart_backup: cfg.minecraft.auto_restart_backup,
         }
     }
 
@@ -299,6 +309,9 @@ impl ServerManager {
         updated.minecraft.java_21_bin = expand_tilde(Path::new(java_21_raw));
         updated.minecraft.auto_restart_enabled = new_auto_enabled;
         updated.minecraft.auto_restart_interval_minutes = validated_auto_interval;
+        if let Some(auto_backup) = req.auto_restart_backup {
+            updated.minecraft.auto_restart_backup = auto_backup;
+        }
         if !ftp_user_raw.is_empty() {
             updated.ftp.ftp_user = ftp_user_raw.to_string();
         }
@@ -389,6 +402,7 @@ impl ServerManager {
                 let mut rt = self.runtime.write().await;
                 if rt.status == ServerStatus::Starting {
                     rt.status = ServerStatus::Online;
+                    rt.restore_locked = false;
                     if cfg.minecraft.auto_restart_enabled {
                         rt.next_auto_restart_at = Some(compute_next_restart_timestamp(
                             now_unix_secs(),
@@ -403,6 +417,7 @@ impl ServerManager {
                 }
             };
             if changed {
+                backups::clear_restore_lock(&cfg.minecraft.backups_dir);
                 self.auto_restart_notify.notify_one();
                 self.broadcast_status().await;
             }
@@ -433,9 +448,9 @@ impl ServerManager {
 
     pub async fn broadcast_status(&self) {
         let cfg = self.get_config().await;
-        let (status, next_raw) = {
+        let (status, next_raw, restore_locked) = {
             let rt = self.runtime.read().await;
-            (rt.status, rt.next_auto_restart_at)
+            (rt.status, rt.next_auto_restart_at, rt.restore_locked)
         };
         let ftp_available = *self.ftp_available.read().await;
         let installed_fabric = detect_fabric_jar(&cfg.minecraft);
@@ -460,7 +475,9 @@ impl ServerManager {
             data_dir: cfg.minecraft.data_dir.display().to_string(),
             auto_restart_enabled: cfg.minecraft.auto_restart_enabled,
             auto_restart_interval_minutes: cfg.minecraft.auto_restart_interval_minutes,
+            auto_restart_backup: cfg.minecraft.auto_restart_backup,
             next_auto_restart_at,
+            restore_locked,
         });
     }
 
@@ -757,6 +774,150 @@ impl ServerManager {
         self.start_server_locked().await
     }
 
+    async fn create_backup_locked(&self) -> Result<BackupItem> {
+        let status = self.runtime.read().await.status;
+        if status != ServerStatus::Offline {
+            bail!(
+                "El servidor debe estar completamente detenido (OFFLINE) para crear una copia de seguridad. Estado actual: {:?}",
+                status
+            );
+        }
+
+        let cfg = self.get_config().await;
+        let data_dir = cfg.minecraft.data_dir.clone();
+        let backups_dir = cfg.minecraft.backups_dir.clone();
+
+        self.push_system_message(
+            "INFO",
+            "Creando copia de seguridad (.tar.gz) con el servidor detenido...",
+        )
+        .await;
+
+        let item = tokio::task::spawn_blocking(move || {
+            backups::create_backup_sync(&data_dir, &backups_dir)
+        })
+        .await
+        .context("Error en el hilo de compresión de copia de seguridad")??;
+
+        self.push_system_message(
+            "INFO",
+            format!("Copia de seguridad completada: {}", item.filename),
+        )
+        .await;
+
+        Ok(item)
+    }
+
+    pub async fn stop_server_with_backup(self: &Arc<Self>) -> Result<BackupItem> {
+        let _guard = self.lifecycle_lock.lock().await;
+        let status = self.runtime.read().await.status;
+        if status == ServerStatus::MaintenanceFtp {
+            bail!("El modo Mantenimiento (FTP) está activo. Desactívalo primero.");
+        }
+        if status != ServerStatus::Offline {
+            self.stop_server_locked().await?;
+        }
+        let item = self.create_backup_locked().await?;
+        self.broadcast_status().await;
+        Ok(item)
+    }
+
+    pub async fn restart_server_with_backup(self: &Arc<Self>) -> Result<BackupItem> {
+        let _guard = self.lifecycle_lock.lock().await;
+        let status = self.runtime.read().await.status;
+        if status == ServerStatus::MaintenanceFtp {
+            bail!("El modo Mantenimiento (FTP) está activo. Desactívalo para reiniciar Minecraft.");
+        }
+        if status != ServerStatus::Offline {
+            self.stop_server_locked().await?;
+        }
+        let item = self.create_backup_locked().await?;
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        self.start_server_locked().await?;
+        Ok(item)
+    }
+
+    pub async fn list_backups(&self) -> Result<BackupsListResponse> {
+        let cfg = self.get_config().await;
+        let backups_dir = cfg.minecraft.backups_dir.clone();
+        let restore_locked = self.runtime.read().await.restore_locked;
+        let backups = tokio::task::spawn_blocking(move || backups::list_backups(&backups_dir))
+            .await
+            .context("Error listando copias de seguridad")??;
+        Ok(BackupsListResponse {
+            backups,
+            restore_locked,
+            max_backups: backups::MAX_BACKUPS,
+        })
+    }
+
+    pub async fn restore_backup(self: &Arc<Self>, filename: &str) -> Result<()> {
+        let _guard = self.lifecycle_lock.lock().await;
+        let (status, restore_locked) = {
+            let rt = self.runtime.read().await;
+            (rt.status, rt.restore_locked)
+        };
+
+        if status != ServerStatus::Offline {
+            bail!("El servidor debe estar completamente apagado (OFFLINE) para restaurar una copia de seguridad.");
+        }
+        if restore_locked {
+            bail!("Restauración bloqueada: debes iniciar el servidor al menos una vez antes de poder restaurar otra copia de seguridad.");
+        }
+
+        let cfg = self.get_config().await;
+        let data_dir = cfg.minecraft.data_dir.clone();
+        let backups_dir = cfg.minecraft.backups_dir.clone();
+        let fname = filename.to_string();
+
+        self.push_system_message(
+            "WARN",
+            format!("Restaurando copia de seguridad {}...", fname),
+        )
+        .await;
+
+        tokio::task::spawn_blocking(move || {
+            backups::restore_backup_sync(&data_dir, &backups_dir, &fname)
+        })
+        .await
+        .context("Error en el hilo de restauración")??;
+
+        {
+            let mut rt = self.runtime.write().await;
+            rt.restore_locked = true;
+            rt.online_players.clear();
+        }
+
+        self.push_system_message(
+            "INFO",
+            format!(
+                "Copia de seguridad {} restaurada. Botón de restauración bloqueado hasta el próximo encendido del servidor.",
+                filename
+            ),
+        )
+        .await;
+        self.broadcast_status().await;
+        Ok(())
+    }
+
+    pub async fn delete_backup(&self, filename: &str) -> Result<()> {
+        let _guard = self.lifecycle_lock.lock().await;
+        let cfg = self.get_config().await;
+        let backups_dir = cfg.minecraft.backups_dir.clone();
+        let fname = filename.to_string();
+
+        tokio::task::spawn_blocking(move || backups::delete_backup(&backups_dir, &fname))
+            .await
+            .context("Error eliminando copia de seguridad")??;
+
+        self.push_system_message(
+            "INFO",
+            format!("Copia de seguridad eliminada: {}", filename),
+        )
+        .await;
+        Ok(())
+    }
+
     pub async fn enable_maintenance_ftp(self: &Arc<Self>) -> Result<()> {
         let _guard = self.lifecycle_lock.lock().await;
 
@@ -889,6 +1050,24 @@ impl ServerManager {
         // Abort restart if server entered MaintenanceFtp meanwhile
         if self.runtime.read().await.status != ServerStatus::Offline {
             return;
+        }
+
+        let cfg = self.get_config().await;
+        if cfg.minecraft.auto_restart_backup {
+            if let Err(e) = self.create_backup_locked().await {
+                error!(
+                    "Error creando copia de seguridad durante reinicio automático: {}",
+                    e
+                );
+                self.push_system_message(
+                    "ERROR",
+                    format!(
+                        "Error creando copia de seguridad antes del reinicio automático: {}",
+                        e
+                    ),
+                )
+                .await;
+            }
         }
 
         if let Err(e) = self.start_server_locked().await {
@@ -1284,6 +1463,7 @@ mod tests {
             stop_timeout_secs: 45,
             auto_restart_enabled: false,
             auto_restart_interval_minutes: 360,
+            auto_restart_backup: false,
             jvm_args: default_jvm_args(),
         }
     }
