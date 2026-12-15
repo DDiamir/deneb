@@ -301,14 +301,7 @@ function renderServerSelector(): void {
   for (const srv of state.appSettings.servers) {
     const opt = document.createElement("option");
     opt.value = srv.id;
-    let portLabel = "";
-    try {
-      const parsed = new URL(srv.primary_url);
-      if (parsed.port) portLabel = ` (:${parsed.port})`;
-    } catch {
-      // ignore
-    }
-    opt.textContent = `${srv.server_name}${portLabel}`;
+    opt.textContent = srv.server_name;
     select.appendChild(opt);
   }
 
