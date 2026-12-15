@@ -1,3 +1,44 @@
+/* Local Offline Fonts (100% self-hosted, zero external CDN requests) */
+@font-face {
+  font-family: "Space Grotesk";
+  src: url("/fonts/space-grotesk-variable.woff2") format("woff2");
+  font-weight: 300 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("/fonts/jetbrains-mono-400.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("/fonts/jetbrains-mono-500.woff2") format("woff2");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("/fonts/jetbrains-mono-600.woff2") format("woff2");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("/fonts/jetbrains-mono-700.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
 :root {
   color-scheme: dark;
 
@@ -24,10 +65,10 @@
   --cyan: #06b6d4;
   --cyan-bg: rgba(6, 182, 212, 0.14);
 
-  --radius: 8px;
-  --radius-sm: 6px;
-  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  --font-mono: "JetBrains Mono", "Fira Code", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --radius: 0;
+  --radius-sm: 0;
+  --font-sans: "Space Grotesk", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
 * {
@@ -49,12 +90,45 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+}
+
 code {
   font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 0.92em;
   background: rgba(255, 255, 255, 0.05);
   padding: 1px 5px;
-  border-radius: 4px;
+  border-radius: 0;
+}
+
+/* Straight geometric scrollbars */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #090c12;
+  border-radius: 0;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 0;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #475569;
+}
+
+::-webkit-scrollbar-corner {
+  background: #090c12;
+  border-radius: 0;
 }
 
 .hidden {
@@ -114,6 +188,7 @@ code {
   font-size: 11px;
   color: var(--text-muted);
   font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
 }
 
 /* Status badges */
@@ -122,7 +197,7 @@ code {
   align-items: center;
   gap: 6px;
   padding: 3px 9px;
-  border-radius: 999px;
+  border-radius: 0;
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.04em;
@@ -186,6 +261,7 @@ code {
 
 .metric-value {
   font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 12px;
   font-weight: 600;
   color: var(--text);
@@ -193,6 +269,7 @@ code {
 
 .metric-sub {
   font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 10px;
   color: var(--text-muted);
 }
@@ -201,7 +278,7 @@ code {
   height: 3px;
   width: 100%;
   background: rgba(255, 255, 255, 0.08);
-  border-radius: 2px;
+  border-radius: 0;
   overflow: hidden;
   margin-top: 2px;
 }
@@ -225,7 +302,9 @@ code {
   align-items: center;
   gap: 6px;
   padding: 4px 10px;
-  border-radius: 999px;
+  border-radius: 0;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 11px;
   font-weight: 600;
   white-space: nowrap;
@@ -381,7 +460,7 @@ code {
   border: 1px solid var(--border-strong);
   background: var(--bg-card);
   color: var(--text);
-  border-radius: 4px;
+  border-radius: 0;
   padding: 2px 6px;
   font-size: 11px;
   cursor: pointer;
@@ -432,8 +511,9 @@ code {
   color: var(--text-muted);
   font-size: 11px;
   font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   padding: 0 6px;
-  border-radius: 999px;
+  border-radius: 0;
 }
 
 /* Main workspace */
@@ -508,6 +588,18 @@ code {
 .btn-success:hover:not(:disabled) {
   background: #059669;
   color: #ecfdf5;
+}
+
+#btn-start {
+  background: #06402B;
+  border-color: #0a5c3e;
+  color: #ecfdf5;
+}
+
+#btn-start:hover:not(:disabled) {
+  background: #095539;
+  border-color: #0d734e;
+  color: #ffffff;
 }
 
 .btn-danger {
@@ -690,6 +782,50 @@ select optgroup {
   user-select: none;
 }
 
+input[type="checkbox"] {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 0;
+  background: #0f172a;
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+  transition: background 0.12s, border-color 0.12s;
+}
+
+input[type="checkbox"]::before {
+  content: "";
+  width: 8px;
+  height: 5px;
+  border-left: 2px solid #ffffff;
+  border-bottom: 2px solid #ffffff;
+  transform: rotate(-45deg) translate(0.5px, -0.5px);
+  opacity: 0;
+}
+
+input[type="checkbox"]:checked {
+  background: var(--primary);
+  border-color: var(--primary);
+}
+
+input[type="checkbox"]:checked::before {
+  opacity: 1;
+}
+
+input[type="checkbox"]:focus-visible {
+  outline: 1px solid var(--primary);
+  outline-offset: 2px;
+}
+
+input[type="checkbox"]:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 /* Console */
 .console-toolbar {
   display: flex;
@@ -709,6 +845,11 @@ select optgroup {
   width: 260px;
 }
 
+#console-line-count {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
 .console-output {
   flex: 1;
   min-height: 0;
@@ -717,6 +858,7 @@ select optgroup {
   border-radius: var(--radius);
   padding: 10px 12px;
   font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 12px;
   line-height: 1.5;
   overflow-y: auto;
@@ -731,6 +873,8 @@ select optgroup {
 }
 
 .console-line-ts {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   color: #64748b;
   flex-shrink: 0;
   user-select: none;
@@ -824,9 +968,10 @@ select optgroup {
   background: rgba(255, 255, 255, 0.06);
   border: 1px solid var(--border);
   padding: 2px 8px;
-  border-radius: 999px;
+  border-radius: 0;
   font-size: 11px;
   font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   color: var(--text-muted);
 }
 
@@ -898,6 +1043,7 @@ select optgroup {
 .list-row-name {
   font-weight: 600;
   font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 12.5px;
 }
 
@@ -935,7 +1081,7 @@ select optgroup {
   border: none;
   color: var(--text-muted);
   padding: 5px 12px;
-  border-radius: 4px;
+  border-radius: 0;
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
@@ -1055,6 +1201,7 @@ select optgroup {
 
 .info-dl dd {
   font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 12px;
   word-break: break-all;
 }
@@ -1096,6 +1243,8 @@ select optgroup {
 }
 
 .java-preview strong {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   color: #34d399;
 }
 
@@ -1110,12 +1259,23 @@ select optgroup {
   z-index: 50;
 }
 
+.modal-backdrop.modal-backdrop-first-run {
+  background-color: #05070d;
+  background-image:
+    linear-gradient(rgba(5, 7, 13, 0.55), rgba(5, 7, 13, 0.72)),
+    url("/space-bg.jpg");
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  backdrop-filter: none;
+}
+
 .modal {
   width: 100%;
   max-width: 460px;
   background: var(--bg-elevated);
   border: 1px solid var(--border-strong);
-  border-radius: 10px;
+  border-radius: 0;
   padding: 18px;
   display: flex;
   flex-direction: column;
@@ -1285,6 +1445,8 @@ select.server-select {
 .probe-result {
   border-radius: var(--radius-sm);
   padding: 9px 12px;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 12px;
   line-height: 1.45;
   border: 1px solid var(--border);
@@ -1316,9 +1478,10 @@ select.server-select {
   align-items: center;
   gap: 6px;
   padding: 4px 10px;
-  border-radius: 999px;
+  border-radius: 0;
   font-size: 11.5px;
   font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   color: #cbd5e1;
   background: rgba(59, 130, 246, 0.12);
   border: 1px solid rgba(59, 130, 246, 0.32);
@@ -1515,7 +1678,7 @@ select.server-select {
   margin-left: -1.5px;
   transform-origin: bottom center;
   background: var(--primary);
-  border-radius: 999px;
+  border-radius: 0;
   transition: transform 0.14s ease-out;
   pointer-events: none;
   z-index: 2;
@@ -1563,6 +1726,7 @@ select.server-select {
   font-size: 13px;
   font-weight: 600;
   font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   display: grid;
   place-items: center;
   cursor: pointer;
@@ -1584,6 +1748,8 @@ select.server-select {
 }
 
 .clock-readout {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 15px;
   font-weight: 700;
   color: var(--text);
@@ -1606,6 +1772,7 @@ select.server-select {
 .auto-restart-next-detail {
   font-size: 12px;
   font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   color: #93c5fd;
 }
 
@@ -1621,7 +1788,9 @@ select.server-select {
   display: inline-flex;
   align-items: center;
   padding: 3px 9px;
-  border-radius: 999px;
+  border-radius: 0;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 11.5px;
   font-weight: 600;
   color: #cbd5e1;
@@ -1703,6 +1872,7 @@ select.server-select {
 
 .backup-filename {
   font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 12.5px;
   color: var(--text);
   word-break: break-all;
@@ -1712,7 +1882,7 @@ select.server-select {
   display: inline-flex;
   align-items: center;
   padding: 2px 7px;
-  border-radius: 999px;
+  border-radius: 0;
   font-size: 10.5px;
   font-weight: 700;
   text-transform: uppercase;
@@ -1723,6 +1893,8 @@ select.server-select {
 }
 
 .backup-meta {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 11.5px;
   color: var(--text-muted);
 }
@@ -1732,4 +1904,23 @@ select.server-select {
   align-items: center;
   gap: 6px;
   flex-shrink: 0;
+}
+
+/* Technical Inputs & Version Selectors (Aligned JetBrains Mono) */
+#cfg-primary-url,
+#cfg-secondary-url,
+#cfg-token,
+#daemon-memory,
+#daemon-data-dir,
+#daemon-backups-dir,
+#daemon-java8,
+#daemon-java17,
+#daemon-java21,
+#backup-max-backups,
+#props-table-body .input,
+#fabric-mc-select,
+#fabric-loader-select,
+#fabric-installer-select {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
 }

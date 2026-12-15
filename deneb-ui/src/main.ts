@@ -1220,10 +1220,11 @@ function openSettingsModal(
 ): void {
   state.settingsMode = mode;
   const active = getActiveProfile();
+  const isFirstServer = state.appSettings.servers.length === 0;
   const isAdd = mode === "add" || !active;
 
   $("settings-modal-title").textContent = isAdd
-    ? state.appSettings.servers.length === 0
+    ? isFirstServer
       ? "Connection Setup (First Server)"
       : "Add Server or Instance"
     : `Settings — ${active.server_name}`;
@@ -1232,10 +1233,9 @@ function openSettingsModal(
   $("btn-delete-profile").classList.toggle("hidden", isAdd || !active);
 
   if (isAdd) {
-    $<HTMLInputElement>("cfg-server-name").value =
-      state.appSettings.servers.length === 0
-        ? "Main Server"
-        : `Server ${state.appSettings.servers.length + 1}`;
+    $<HTMLInputElement>("cfg-server-name").value = isFirstServer
+      ? "Main Server"
+      : `Server ${state.appSettings.servers.length + 1}`;
     $<HTMLInputElement>("cfg-primary-url").value = "";
     $<HTMLInputElement>("cfg-secondary-url").value = "";
     $<HTMLInputElement>("cfg-token").value = "";
@@ -1250,11 +1250,15 @@ function openSettingsModal(
 
   setProbeResult("hidden");
   setSettingsTab(isAdd ? "connection" : initialTab);
-  $("settings-modal").classList.remove("hidden");
+  const modal = $("settings-modal");
+  modal.classList.toggle("modal-backdrop-first-run", isFirstServer);
+  modal.classList.remove("hidden");
 }
 
 function closeSettingsModal(): void {
-  $("settings-modal").classList.add("hidden");
+  const modal = $("settings-modal");
+  modal.classList.add("hidden");
+  modal.classList.remove("modal-backdrop-first-run");
 }
 
 function layoutAutoRestartClockNumbers(): void {
