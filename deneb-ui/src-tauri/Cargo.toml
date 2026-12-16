@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "Deneb native Tauri v2 remote manager for Fabric Minecraft server"
 authors = ["Deneb Contributors"]
 edition = "2021"
+license = "MIT"
 
 [lib]
 name = "deneb_ui_lib"
