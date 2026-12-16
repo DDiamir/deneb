@@ -3,6 +3,7 @@ mod backups;
 mod config;
 mod fabric;
 mod ftp;
+mod instances;
 mod minecraft;
 mod models;
 mod mods;

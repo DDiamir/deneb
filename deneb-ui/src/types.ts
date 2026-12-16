@@ -235,3 +235,11 @@ export interface FabricUpdateResponse {
   jar_name: string;
   installed: InstalledFabricInfo;
 }
+
+export interface CreateInstanceResponse {
+  instance_number: number;
+  port: number;
+  auth_token: string;
+  data_dir: string;
+  backups_dir: string;
+}

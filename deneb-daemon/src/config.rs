@@ -298,11 +298,16 @@ pub fn validate_max_backups(value: usize) -> Result<usize> {
     Ok(value)
 }
 
+/// Generates a cryptographically random 48-character hex authentication token.
+pub fn generate_auth_token() -> String {
+    let mut bytes = [0u8; 24];
+    rand::rng().fill_bytes(&mut bytes);
+    hex::encode(bytes)
+}
+
 impl AppConfig {
     pub fn default_with_generated_token() -> Self {
-        let mut bytes = [0u8; 24];
-        rand::rng().fill_bytes(&mut bytes);
-        let token = hex::encode(bytes);
+        let token = generate_auth_token();
 
         Self {
             server: ServerConfig {

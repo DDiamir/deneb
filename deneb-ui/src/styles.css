@@ -1423,6 +1423,16 @@ select.server-select {
   padding-bottom: 10px;
 }
 
+.instance-info-box {
+  background: rgba(15, 23, 42, 0.55);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
 .modal-actions-split {
   justify-content: space-between;
   align-items: center;
@@ -1907,6 +1917,7 @@ select.server-select {
 }
 
 /* Technical Inputs & Version Selectors (Aligned JetBrains Mono) */
+#new-inst-target-host,
 #cfg-primary-url,
 #cfg-secondary-url,
 #cfg-token,

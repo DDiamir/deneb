@@ -3,9 +3,11 @@ import { createIcon, hydrateIcons } from "./icons";
 import {
   DaemonClient,
   detectBestEndpoint,
+  extractEndpointHost,
   generateProfileId,
   loadSettings,
   normalizeEndpointUrl,
+  replaceEndpointPort,
   saveSettings,
 } from "./api";
 import type {
@@ -68,6 +70,8 @@ interface AppState {
   daemonConfig: DaemonConfigResponse | null;
   busyAction: boolean;
   settingsMode: "edit" | "add";
+  addServerMode: "instance" | "external";
+  creatingInstance: boolean;
 }
 
 const state: AppState = {
@@ -111,6 +115,8 @@ const state: AppState = {
   daemonConfig: null,
   busyAction: false,
   settingsMode: "edit",
+  addServerMode: "instance",
+  creatingInstance: false,
 };
 
 const MAX_RENDERED_LINES = 600;
@@ -1188,12 +1194,115 @@ function setSettingsTab(tab: "connection" | "daemon"): void {
   document.querySelectorAll<HTMLButtonElement>("[data-settings-tab]").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.settingsTab === tab);
   });
+  $("new-instance-form").classList.add("hidden");
   $("settings-form").classList.toggle("hidden", tab !== "connection");
   $("daemon-config-form").classList.toggle("hidden", tab !== "daemon");
 
   if (tab === "daemon") {
     void populateDaemonConfigForm();
   }
+}
+
+interface UniqueServerHost {
+  key: string;
+  hostLabel: string;
+  representative: ServerProfile;
+  instanceCount: number;
+}
+
+function getServerHostKeys(profile: ServerProfile): string[] {
+  const keys = [
+    extractEndpointHost(profile.primary_url),
+    extractEndpointHost(profile.secondary_url),
+  ].filter(Boolean);
+  return Array.from(new Set(keys));
+}
+
+function getUniqueServerHosts(): UniqueServerHost[] {
+  const active = getActiveProfile();
+  const groups: Array<{
+    keys: Set<string>;
+    profiles: ServerProfile[];
+  }> = [];
+
+  for (const srv of state.appSettings.servers) {
+    const keys = getServerHostKeys(srv);
+    const existing = groups.find((g) => keys.some((k) => g.keys.has(k)));
+    if (existing) {
+      keys.forEach((k) => existing.keys.add(k));
+      existing.profiles.push(srv);
+    } else {
+      groups.push({
+        keys: new Set(keys.length > 0 ? keys : [srv.id]),
+        profiles: [srv],
+      });
+    }
+  }
+
+  return groups.map((group) => {
+    const activeMatch = active && group.profiles.find((p) => p.id === active.id);
+    const tokenMatch = group.profiles.find((p) => p.auth_token.trim().length > 0);
+    const representative = activeMatch ?? tokenMatch ?? group.profiles[0];
+    const hostLabel =
+      extractEndpointHost(representative.primary_url) ||
+      extractEndpointHost(representative.secondary_url) ||
+      representative.server_name;
+    const key = Array.from(group.keys)[0] ?? representative.id;
+    return {
+      key,
+      hostLabel,
+      representative,
+      instanceCount: group.profiles.length,
+    };
+  });
+}
+
+function populateTargetHostSelect(): void {
+  const select = $<HTMLSelectElement>("new-inst-target-host");
+  select.innerHTML = "";
+
+  const hosts = getUniqueServerHosts();
+  const active = getActiveProfile();
+  const activeHostKey = active ? getServerHostKeys(active)[0] : "";
+
+  for (const h of hosts) {
+    const opt = document.createElement("option");
+    opt.value = h.representative.id;
+    opt.textContent =
+      h.instanceCount > 1
+        ? `${h.hostLabel} (${h.instanceCount} instances · ${h.representative.server_name})`
+        : `${h.hostLabel} — ${h.representative.server_name}`;
+    select.appendChild(opt);
+  }
+
+  const preferred =
+    hosts.find((h) => active && h.representative.id === active.id) ??
+    hosts.find((h) => activeHostKey && h.key === activeHostKey) ??
+    hosts[0];
+  if (preferred) {
+    select.value = preferred.representative.id;
+  }
+}
+
+function setNewInstanceStatus(variant: "ok" | "warn" | "error" | "hidden", text = ""): void {
+  const box = $("new-instance-status");
+  if (variant === "hidden") {
+    box.className = "probe-result hidden";
+    box.textContent = "";
+    return;
+  }
+  box.className = `probe-result probe-result-${variant}`;
+  box.textContent = text;
+}
+
+function setAddServerMode(mode: "instance" | "external"): void {
+  state.addServerMode = mode;
+  document.querySelectorAll<HTMLButtonElement>("[data-add-mode]").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.addMode === mode);
+  });
+  $("daemon-config-form").classList.add("hidden");
+  $("new-instance-form").classList.toggle("hidden", mode !== "instance");
+  $("settings-form").classList.toggle("hidden", mode !== "external");
 }
 
 function setProbeResult(variant: "ok" | "warn" | "error" | "hidden", text = ""): void {
@@ -1215,13 +1324,16 @@ function openSettingsModal(
   const active = getActiveProfile();
   const isFirstServer = state.appSettings.servers.length === 0;
   const isAdd = mode === "add" || !active;
+  const showAddModeSwitcher = isAdd && !isFirstServer;
 
   $("settings-modal-title").textContent = isAdd
     ? isFirstServer
       ? "Connection Setup (First Server)"
-      : "Add Server or Instance"
+      : "Add Server"
     : `Settings — ${active.server_name}`;
 
+  $("settings-tabs-bar").classList.toggle("hidden", showAddModeSwitcher);
+  $("add-server-mode-bar").classList.toggle("hidden", !showAddModeSwitcher);
   $("tab-settings-daemon").classList.toggle("hidden", isAdd);
   $("btn-delete-profile").classList.toggle("hidden", isAdd || !active);
 
@@ -1242,13 +1354,23 @@ function openSettingsModal(
   }
 
   setProbeResult("hidden");
-  setSettingsTab(isAdd ? "connection" : initialTab);
+  setNewInstanceStatus("hidden");
+
+  if (showAddModeSwitcher) {
+    populateTargetHostSelect();
+    $<HTMLInputElement>("new-inst-server-name").value = "";
+    setAddServerMode("instance");
+  } else {
+    setSettingsTab(isAdd ? "connection" : initialTab);
+  }
+
   const modal = $("settings-modal");
   modal.classList.toggle("modal-backdrop-first-run", isFirstServer);
   modal.classList.remove("hidden");
 }
 
 function closeSettingsModal(): void {
+  if (state.creatingInstance) return;
   const modal = $("settings-modal");
   modal.classList.add("hidden");
   modal.classList.remove("modal-backdrop-first-run");
@@ -1735,10 +1857,17 @@ function wireEvents(): void {
     });
   });
 
-  // Settings Modal Tabs
+  // Settings Modal Tabs & Add Server Mode Switcher
   document.querySelectorAll<HTMLButtonElement>("[data-settings-tab]").forEach((btn) => {
     btn.addEventListener("click", () => {
       setSettingsTab(btn.dataset.settingsTab as "connection" | "daemon");
+    });
+  });
+
+  document.querySelectorAll<HTMLButtonElement>("[data-add-mode]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (state.creatingInstance) return;
+      setAddServerMode(btn.dataset.addMode as "instance" | "external");
     });
   });
 
@@ -1765,7 +1894,121 @@ function wireEvents(): void {
   );
   $("btn-close-settings").addEventListener("click", closeSettingsModal);
   $("btn-cancel-settings").addEventListener("click", closeSettingsModal);
+  $("btn-cancel-new-instance").addEventListener("click", closeSettingsModal);
   $("btn-cancel-daemon-cfg").addEventListener("click", closeSettingsModal);
+
+  // Create New Isolated Instance on Same Server PC
+  $("new-instance-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (state.creatingInstance) return;
+
+    const targetSelect = $<HTMLSelectElement>("new-inst-target-host");
+    const nameInput = $<HTMLInputElement>("new-inst-server-name");
+    const cancelBtn = $<HTMLButtonElement>("btn-cancel-new-instance");
+    const createBtn = $<HTMLButtonElement>("btn-create-instance");
+    const createLabel = $("btn-create-instance-label");
+    const closeBtn = $<HTMLButtonElement>("btn-close-settings");
+    const modeBtns = document.querySelectorAll<HTMLButtonElement>("[data-add-mode]");
+
+    const serverName = nameInput.value.trim();
+    if (!serverName) {
+      setNewInstanceStatus("error", "Enter a Server Name for the new instance.");
+      return;
+    }
+
+    const targetProfile = state.appSettings.servers.find((s) => s.id === targetSelect.value);
+    if (!targetProfile) {
+      setNewInstanceStatus("error", "Select a valid Target Server PC.");
+      return;
+    }
+
+    state.creatingInstance = true;
+    targetSelect.disabled = true;
+    nameInput.disabled = true;
+    cancelBtn.disabled = true;
+    createBtn.disabled = true;
+    closeBtn.disabled = true;
+    modeBtns.forEach((b) => (b.disabled = true));
+    createLabel.textContent = "Creating Instance...";
+    setNewInstanceStatus("warn", "Connecting to target Server PC and provisioning new instance...");
+
+    let createdSuccess = false;
+    try {
+      const active = getActiveProfile();
+      let targetClient: DaemonClient | null = null;
+
+      if (
+        active &&
+        targetProfile.id === active.id &&
+        state.client &&
+        state.connection?.connected &&
+        state.connection.auth_ok
+      ) {
+        targetClient = state.client;
+      } else {
+        const probe = await detectBestEndpoint(targetProfile);
+        if (!probe.connected) {
+          throw new Error(probe.error ?? "Target Server PC is unreachable.");
+        }
+        if (!probe.auth_ok) {
+          throw new Error(
+            "Target Server PC responded, but its authentication token is invalid or missing.",
+          );
+        }
+        targetClient = new DaemonClient(probe.base_url, targetProfile.auth_token);
+      }
+
+      setNewInstanceStatus(
+        "warn",
+        "Creating isolated directories, config, and systemd service on Server PC...",
+      );
+      const created = await targetClient.createInstance();
+
+      const newProfile: ServerProfile = {
+        id: generateProfileId(),
+        server_name: serverName,
+        primary_url: replaceEndpointPort(targetProfile.primary_url, created.port),
+        secondary_url: targetProfile.secondary_url.trim()
+          ? replaceEndpointPort(targetProfile.secondary_url, created.port)
+          : "",
+        auth_token: created.auth_token,
+        ftp_user: targetProfile.ftp_user,
+      };
+
+      state.appSettings = await saveSettings({
+        active_server_id: newProfile.id,
+        servers: [...state.appSettings.servers, newProfile],
+      });
+
+      createdSuccess = true;
+      state.creatingInstance = false;
+      closeSettingsModal();
+      resetServerRuntimeView();
+      renderServerSelector();
+      renderStatusAndControls();
+      showToast(
+        `Created instance #${created.instance_number} "${newProfile.server_name}" on port ${created.port}. Connecting...`,
+        "success",
+      );
+      void connectToDaemon();
+    } catch (err) {
+      const msg = (err as Error).message || "Failed to create server instance.";
+      setNewInstanceStatus("error", msg);
+      showToast(msg, "error");
+    } finally {
+      state.creatingInstance = false;
+      targetSelect.disabled = false;
+      nameInput.disabled = false;
+      cancelBtn.disabled = false;
+      createBtn.disabled = false;
+      closeBtn.disabled = false;
+      modeBtns.forEach((b) => (b.disabled = false));
+      createLabel.textContent = "Create Server Instance";
+      if (!createdSuccess) {
+        nameInput.focus();
+      }
+    }
+  });
 
   // Normalize endpoint inputs on blur
   $<HTMLInputElement>("cfg-primary-url").addEventListener("blur", (e) => {

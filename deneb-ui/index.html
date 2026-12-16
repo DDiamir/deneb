@@ -594,6 +594,44 @@
           </button>
         </div>
 
+        <div class="modal-tabs hidden" id="add-server-mode-bar">
+          <button type="button" class="subtab-btn active" data-add-mode="instance">
+            New Instance (Same Server PC)
+          </button>
+          <button type="button" class="subtab-btn" data-add-mode="external">
+            External Server PC
+          </button>
+        </div>
+
+        <!-- Add Server Mode 1: Create Isolated Instance on Same Server PC -->
+        <form id="new-instance-form" class="form-stack settings-pane hidden">
+          <div class="form-group">
+            <label for="new-inst-target-host">Target Server PC</label>
+            <select id="new-inst-target-host" class="input"></select>
+          </div>
+          <div class="form-group">
+            <label for="new-inst-server-name">Server Name</label>
+            <input
+              type="text"
+              id="new-inst-server-name"
+              class="input"
+              required
+              placeholder="e.g. Survival Server"
+            />
+          </div>
+          <div class="instance-info-box">
+            Deneb will automatically provision a completely isolated server instance (<code>~/deneb_N</code>, new daemon port, new authentication token, and user <code>systemd</code> service) on the selected Server PC without running any terminal scripts.
+          </div>
+          <div class="probe-result hidden" id="new-instance-status"></div>
+          <div class="modal-actions">
+            <button type="button" class="btn btn-ghost" id="btn-cancel-new-instance">Cancel</button>
+            <button type="submit" class="btn btn-primary" id="btn-create-instance">
+              <span class="ui-icon ui-icon-sm" data-icon="server-add" aria-hidden="true"></span>
+              <span id="btn-create-instance-label">Create Server Instance</span>
+            </button>
+          </div>
+        </form>
+
         <!-- Settings Tab 1: Connection Profile -->
         <form id="settings-form" class="form-stack settings-pane active">
           <div class="form-group">

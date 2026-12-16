@@ -1,5 +1,6 @@
 use crate::config::{host_total_ram_mb, relative_to_home, verify_token};
 use crate::fabric::{self, FabricUpdateRequest};
+use crate::instances;
 use crate::minecraft::{detect_fabric_jar, is_eula_accepted, ServerManager};
 use crate::models::{ServerStatus, UpdateDaemonConfigRequest, WsEvent};
 use crate::mods;
@@ -25,6 +26,7 @@ pub fn build_router(state: AppState) -> Router {
     let protected_api = Router::new()
         .route("/status", get(get_status))
         .route("/config", get(get_config).put(put_config))
+        .route("/instances", post(create_instance))
         .route("/eula/accept", post(accept_eula))
         .route("/server/start", post(start_server))
         .route("/server/stop", post(stop_server))
@@ -145,6 +147,13 @@ async fn put_config(
     match state.update_daemon_config(body).await {
         Ok(cfg) => Json(cfg).into_response(),
         Err(e) => api_error(StatusCode::BAD_REQUEST, e),
+    }
+}
+
+async fn create_instance(State(state): State<AppState>) -> Response {
+    match instances::create_new_instance(&state).await {
+        Ok(resp) => (StatusCode::CREATED, Json(resp)).into_response(),
+        Err(e) => api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
     }
 }
 

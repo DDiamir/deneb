@@ -3,6 +3,7 @@ import type {
   AppSettings,
   BackupItem,
   BackupsListResponse,
+  CreateInstanceResponse,
   DaemonConfigResponse,
   EndpointProbeResult,
   FabricUpdateResponse,
@@ -41,6 +42,29 @@ export function normalizeEndpointUrl(raw: string): string {
     return parsed.toString().replace(/\/+$/, "");
   } catch {
     return withScheme.replace(/\/+$/, "");
+  }
+}
+
+export function extractEndpointHost(raw: string): string {
+  const normalized = normalizeEndpointUrl(raw);
+  if (!normalized) return "";
+  try {
+    return new URL(normalized).hostname.toLowerCase();
+  } catch {
+    return "";
+  }
+}
+
+export function replaceEndpointPort(raw: string, newPort: number): string {
+  if (!raw.trim()) return "";
+  const normalized = normalizeEndpointUrl(raw);
+  if (!normalized) return "";
+  try {
+    const parsed = new URL(normalized);
+    parsed.port = String(newPort);
+    return parsed.toString().replace(/\/+$/, "");
+  } catch {
+    return normalized;
   }
 }
 
@@ -280,6 +304,10 @@ export class DaemonClient {
       method: "PUT",
       body: JSON.stringify(cfg),
     });
+  }
+
+  createInstance(): Promise<CreateInstanceResponse> {
+    return this.request("/api/instances", { method: "POST" });
   }
 
   acceptEula(): Promise<{ ok: boolean; eula_accepted: boolean }> {

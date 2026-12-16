@@ -127,6 +127,15 @@ pub struct UpdateDaemonConfigRequest {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CreateInstanceResponse {
+    pub instance_number: u32,
+    pub port: u16,
+    pub auth_token: String,
+    pub data_dir: String,
+    pub backups_dir: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum WsEvent {
     Init {
