@@ -50,6 +50,9 @@ export interface MetricsSnapshot {
   java_rss_bytes: number;
   mc_uptime_secs: number;
   host_uptime_secs: number;
+  instance_disk_bytes?: number;
+  host_disk_total_bytes?: number;
+  host_disk_used_bytes?: number;
 }
 
 export interface InstalledFabricInfo {

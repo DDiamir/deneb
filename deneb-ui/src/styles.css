@@ -2505,6 +2505,81 @@ select.server-select {
   background: #475569;
 }
 
+.overview-storage-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+@media (max-width: 680px) {
+  .overview-storage-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.overview-storage-grid .metric-chip {
+  min-width: 0;
+  padding: 12px 14px;
+  gap: 5px;
+}
+
+.overview-storage-grid .metric-value {
+  font-size: 16px;
+}
+
+.metric-chip-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.metric-pct-pill {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 0;
+  color: var(--text-muted);
+  background: rgba(15, 23, 42, 0.75);
+}
+
+.metric-pct-ok {
+  color: #67e8f9;
+  border-color: rgba(6, 182, 212, 0.42);
+  background: rgba(6, 182, 212, 0.14);
+}
+
+.metric-pct-warn {
+  color: #fbbf24;
+  border-color: rgba(245, 158, 11, 0.45);
+  background: rgba(245, 158, 11, 0.15);
+}
+
+.metric-pct-danger {
+  color: #f87171;
+  border-color: rgba(239, 68, 68, 0.45);
+  background: rgba(239, 68, 68, 0.15);
+}
+
+.metric-bar-storage {
+  background: var(--cyan);
+}
+
+.metric-bar-disk {
+  background: var(--primary);
+}
+
+.metric-bar-warn {
+  background: var(--warning);
+}
+
+.metric-bar-danger {
+  background: var(--danger);
+}
+
 .overview-details-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);

@@ -30,6 +30,12 @@ pub struct MetricsSnapshot {
     pub java_rss_bytes: u64,
     pub mc_uptime_secs: u64,
     pub host_uptime_secs: u64,
+    #[serde(default)]
+    pub instance_disk_bytes: u64,
+    #[serde(default)]
+    pub host_disk_total_bytes: u64,
+    #[serde(default)]
+    pub host_disk_used_bytes: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

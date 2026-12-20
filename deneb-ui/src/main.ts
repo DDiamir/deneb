@@ -535,6 +535,15 @@ function formatSize(bytes: number): string {
   return `${bytes} B`;
 }
 
+function formatBytesBinary(bytes: number): string {
+  const value = Math.max(0, bytes || 0);
+  if (value >= 1024 ** 4) return `${(value / 1024 ** 4).toFixed(2)} TiB`;
+  if (value >= 1024 ** 3) return `${(value / 1024 ** 3).toFixed(2)} GiB`;
+  if (value >= 1024 ** 2) return `${(value / 1024 ** 2).toFixed(1)} MiB`;
+  if (value >= 1024) return `${(value / 1024).toFixed(1)} KiB`;
+  return `${Math.round(value)} B`;
+}
+
 function formatUptime(secs: number): string {
   if (!secs || secs <= 0) return "--";
   const d = Math.floor(secs / 86400);
@@ -1010,6 +1019,77 @@ function renderMetrics(m: MetricsSnapshot): void {
   $("metric-uptime").textContent = formatUptime(m.mc_uptime_secs);
   $("metric-uptime-bar").style.width = m.mc_uptime_secs > 0 ? "100%" : "0%";
   $("metric-host-uptime-sub").textContent = `Host uptime: ${formatUptime(m.host_uptime_secs)}`;
+
+  // Instance Storage & Server Disk Usage
+  const hasInstanceDisk = typeof m.instance_disk_bytes === "number";
+  const hasHostDisk = typeof m.host_disk_total_bytes === "number" && m.host_disk_total_bytes > 0;
+  const instDiskEl = $("metric-instance-disk");
+  const instDiskShareEl = $("metric-instance-disk-share");
+  const instDiskBarEl = $("metric-instance-disk-bar");
+  const instDiskSubEl = $("metric-instance-disk-sub");
+  const overviewInstSizeEl = $("overview-instance-size");
+
+  if (hasInstanceDisk && (hasHostDisk || m.instance_disk_bytes! > 0)) {
+    const instBytes = Math.max(0, m.instance_disk_bytes!);
+    const formattedInst = formatBytesBinary(instBytes);
+    instDiskEl.textContent = formattedInst;
+    overviewInstSizeEl.textContent = formattedInst;
+    if (hasHostDisk) {
+      const sharePct = Math.min(100, (instBytes / m.host_disk_total_bytes!) * 100);
+      const shareLabel = sharePct < 0.1 && instBytes > 0 ? "<0.1%" : `${sharePct.toFixed(1)}%`;
+      instDiskShareEl.textContent = shareLabel;
+      instDiskShareEl.className = "metric-pct-pill metric-pct-ok";
+      instDiskBarEl.style.width = `${instBytes > 0 ? Math.max(1, Math.min(100, sharePct)).toFixed(1) : "0"}%`;
+      instDiskSubEl.textContent = `${shareLabel} of server capacity`;
+    } else {
+      instDiskShareEl.textContent = "--%";
+      instDiskShareEl.className = "metric-pct-pill";
+      instDiskBarEl.style.width = "0%";
+      instDiskSubEl.textContent = "Active instance folder size";
+    }
+  } else {
+    instDiskEl.textContent = "--";
+    overviewInstSizeEl.textContent = "--";
+    instDiskShareEl.textContent = "--%";
+    instDiskShareEl.className = "metric-pct-pill";
+    instDiskBarEl.style.width = "0%";
+    instDiskSubEl.textContent = "Active instance folder size";
+  }
+
+  const hostDiskEl = $("metric-host-disk");
+  const hostDiskPctEl = $("metric-host-disk-pct");
+  const hostDiskBarEl = $("metric-host-disk-bar");
+  const hostDiskSubEl = $("metric-host-disk-sub");
+
+  if (hasHostDisk) {
+    const totalDisk = m.host_disk_total_bytes!;
+    const usedDisk = Math.min(totalDisk, Math.max(0, m.host_disk_used_bytes ?? 0));
+    const freeDisk = Math.max(0, totalDisk - usedDisk);
+    const usedPct = Math.min(100, (usedDisk / totalDisk) * 100);
+
+    hostDiskEl.textContent = `${formatBytesBinary(usedDisk)} / ${formatBytesBinary(totalDisk)}`;
+    hostDiskPctEl.textContent = `${usedPct.toFixed(1)}%`;
+    hostDiskBarEl.style.width = `${usedPct.toFixed(1)}%`;
+    hostDiskSubEl.textContent = `${usedPct.toFixed(1)}% used · ${formatBytesBinary(freeDisk)} free`;
+
+    if (usedPct >= 90) {
+      hostDiskBarEl.className = "metric-bar-fill metric-bar-danger";
+      hostDiskPctEl.className = "metric-pct-pill metric-pct-danger";
+    } else if (usedPct >= 75) {
+      hostDiskBarEl.className = "metric-bar-fill metric-bar-warn";
+      hostDiskPctEl.className = "metric-pct-pill metric-pct-warn";
+    } else {
+      hostDiskBarEl.className = "metric-bar-fill metric-bar-disk";
+      hostDiskPctEl.className = "metric-pct-pill metric-pct-ok";
+    }
+  } else {
+    hostDiskEl.textContent = "-- / --";
+    hostDiskPctEl.textContent = "--%";
+    hostDiskPctEl.className = "metric-pct-pill";
+    hostDiskBarEl.className = "metric-bar-fill metric-bar-disk";
+    hostDiskBarEl.style.width = "0%";
+    hostDiskSubEl.textContent = "Free: --";
+  }
 }
 
 function resetMetricsDisplay(): void {
@@ -1026,6 +1106,18 @@ function resetMetricsDisplay(): void {
   $("metric-players").textContent = "0";
   $("metric-players-bar").style.width = "0%";
   $("metric-players-sub").textContent = "Whitelist: 0 · Ops: 0";
+  $("metric-instance-disk").textContent = "--";
+  $("metric-instance-disk-share").textContent = "--%";
+  $("metric-instance-disk-share").className = "metric-pct-pill";
+  $("metric-instance-disk-bar").style.width = "0%";
+  $("metric-instance-disk-sub").textContent = "Active instance folder size";
+  $("metric-host-disk").textContent = "-- / --";
+  $("metric-host-disk-pct").textContent = "--%";
+  $("metric-host-disk-pct").className = "metric-pct-pill";
+  $("metric-host-disk-bar").className = "metric-bar-fill metric-bar-disk";
+  $("metric-host-disk-bar").style.width = "0%";
+  $("metric-host-disk-sub").textContent = "Free: --";
+  $("overview-instance-size").textContent = "--";
 }
 
 function normalizeConsoleLevel(raw: string): "INFO" | "WARN" | "ERROR" {

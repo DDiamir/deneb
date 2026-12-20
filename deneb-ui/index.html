@@ -234,6 +234,27 @@
               </div>
             </div>
 
+            <div class="overview-storage-grid">
+              <div class="metric-chip storage-metric-chip">
+                <div class="metric-chip-top">
+                  <span class="metric-label">Instance Storage</span>
+                  <span class="metric-pct-pill" id="metric-instance-disk-share">--%</span>
+                </div>
+                <span class="metric-value" id="metric-instance-disk">--</span>
+                <div class="metric-bar"><div class="metric-bar-fill metric-bar-storage" id="metric-instance-disk-bar"></div></div>
+                <span class="metric-sub" id="metric-instance-disk-sub">Active instance folder size</span>
+              </div>
+              <div class="metric-chip storage-metric-chip">
+                <div class="metric-chip-top">
+                  <span class="metric-label">Server Disk Usage</span>
+                  <span class="metric-pct-pill" id="metric-host-disk-pct">--%</span>
+                </div>
+                <span class="metric-value" id="metric-host-disk">-- / --</span>
+                <div class="metric-bar"><div class="metric-bar-fill metric-bar-disk" id="metric-host-disk-bar"></div></div>
+                <span class="metric-sub" id="metric-host-disk-sub">Free: --</span>
+              </div>
+            </div>
+
             <div class="overview-details-grid">
               <div class="card overview-summary-card">
                 <div class="card-header">
@@ -258,6 +279,8 @@
                   <dd id="overview-java-text">--</dd>
                   <dt>Data Directory</dt>
                   <dd><code id="overview-data-dir">--</code></dd>
+                  <dt>Instance Size</dt>
+                  <dd id="overview-instance-size" class="summary-val-tech">--</dd>
                   <dt>Auto-Restart</dt>
                   <dd id="overview-autorestart-text">Disabled</dd>
                 </dl>
