@@ -27,18 +27,18 @@ use tracing::{error, info, warn};
 pub const CONSOLE_BUFFER_CAPACITY: usize = 500;
 
 pub const AUTO_RESTART_COUNTDOWN_STEPS: &[(u64, &str)] = &[
-    (60, "say [Deneb] Reinicio automatico del servidor en 1 minuto."),
-    (30, "say [Deneb] Reinicio automatico del servidor en 30 segundos."),
-    (15, "say [Deneb] Reinicio automatico del servidor en 15 segundos."),
-    (5, "say [Deneb] Reinicio automatico en 5..."),
-    (4, "say [Deneb] Reinicio automatico en 4..."),
-    (3, "say [Deneb] Reinicio automatico en 3..."),
-    (2, "say [Deneb] Reinicio automatico en 2..."),
-    (1, "say [Deneb] Reinicio automatico en 1..."),
+    (60, "say [Deneb] Automatic server restart in 1 minute."),
+    (30, "say [Deneb] Automatic server restart in 30 seconds."),
+    (15, "say [Deneb] Automatic server restart in 15 seconds."),
+    (5, "say [Deneb] Automatic restart in 5..."),
+    (4, "say [Deneb] Automatic restart in 4..."),
+    (3, "say [Deneb] Automatic restart in 3..."),
+    (2, "say [Deneb] Automatic restart in 2..."),
+    (1, "say [Deneb] Automatic restart in 1..."),
 ];
 
 pub const AUTO_RESTART_FINAL_CHAT_CMD: &str =
-    "say [Deneb] Guardando mundo y reiniciando servidor ahora...";
+    "say [Deneb] Saving world and restarting server now...";
 
 fn now_unix_secs() -> u64 {
     Utc::now().timestamp().max(0) as u64
@@ -357,7 +357,7 @@ impl ServerManager {
                 self.push_system_message(
                     "WARN",
                     format!(
-                        "Límite de copias de seguridad reducido a {}: eliminadas {} copia(s) más antigua(s) ({}).",
+                        "Backup retention limit reduced to {}: removed {} oldest backup(s) ({}).",
                         validated_max_backups,
                         pruned.len(),
                         pruned.join(", ")
@@ -370,7 +370,7 @@ impl ServerManager {
         self.refresh_ftp_available().await;
         self.push_system_message(
             "INFO",
-            "Configuración del daemon actualizada en config.toml.",
+            "Daemon configuration updated in config.toml.",
         )
         .await;
         self.broadcast_status().await;
@@ -381,7 +381,7 @@ impl ServerManager {
     pub async fn accept_eula(&self) -> Result<()> {
         let data_dir = self.data_dir().await;
         accept_eula_in_dir(&data_dir)?;
-        self.push_system_message("INFO", "EULA de Minecraft aceptado (eula=true en eula.txt).")
+        self.push_system_message("INFO", "Minecraft EULA accepted (eula=true in eula.txt).")
             .await;
         self.broadcast_status().await;
         Ok(())
@@ -587,7 +587,7 @@ impl ServerManager {
             .kill_on_drop(false);
 
         info!(
-            "Iniciando Fabric ({}) con {} ({}) y memoria -Xms2G -Xmx{}",
+            "Starting Fabric ({}) with {} ({}) and memory -Xms2G -Xmx{}",
             jar_name,
             fabric_info.selected_java_label,
             java_bin.display(),
@@ -625,7 +625,7 @@ impl ServerManager {
         self.push_system_message(
             "INFO",
             format!(
-                "Lanzando {} con {} (RAM -Xms2G -Xmx{}, PID {:?})",
+                "Launching {} with {} (RAM -Xms2G -Xmx{}, PID {:?})",
                 jar_name, fabric_info.selected_java_label, mem, pid
             ),
         )
@@ -657,7 +657,7 @@ impl ServerManager {
             let exit_status = tokio::select! {
                 res = child.wait() => res,
                 _ = &mut kill_rx => {
-                    warn!("Forzando cierre (SIGKILL) del proceso Minecraft PID {:?}", pid);
+                    warn!("Force-killing (SIGKILL) Minecraft process PID {:?}", pid);
                     let _ = child.kill().await;
                     child.wait().await
                 }
@@ -665,18 +665,18 @@ impl ServerManager {
 
             match &exit_status {
                 Ok(status) => {
-                    info!("Proceso Minecraft terminó con estado: {}", status);
+                    info!("Minecraft process exited with status: {}", status);
                     mgr.push_system_message(
                         "INFO",
-                        format!("Proceso Minecraft finalizado ({}).", status),
+                        format!("Minecraft process exited ({}).", status),
                     )
                     .await;
                 }
                 Err(e) => {
-                    error!("Error esperando al proceso Minecraft: {}", e);
+                    error!("Error waiting for Minecraft process: {}", e);
                     mgr.push_system_message(
                         "ERROR",
-                        format!("Error en el proceso Minecraft: {}", e),
+                        format!("Minecraft process error: {}", e),
                     )
                     .await;
                 }
@@ -759,7 +759,7 @@ impl ServerManager {
         self.broadcast_status().await;
         self.push_system_message(
             "INFO",
-            "Iniciando apagado limpio: enviando save-all y stop...",
+            "Starting clean shutdown: sending save-all and stop...",
         )
         .await;
 
@@ -776,7 +776,7 @@ impl ServerManager {
                 self.push_system_message(
                     "WARN",
                     format!(
-                        "Timeout de {}s superado esperando cierre limpio. Forzando cierre de Java...",
+                        "Shutdown timeout of {}s exceeded waiting for clean exit. Force-killing Java...",
                         stop_timeout_secs
                     ),
                 )
@@ -830,7 +830,7 @@ impl ServerManager {
 
         self.push_system_message(
             "INFO",
-            "Creando copia de seguridad (.tar.gz) con el servidor detenido...",
+            "Creating backup (.tar.gz) while server is stopped...",
         )
         .await;
 
@@ -842,7 +842,7 @@ impl ServerManager {
 
         self.push_system_message(
             "INFO",
-            format!("Copia de seguridad completada: {}", item.filename),
+            format!("Backup completed: {}", item.filename),
         )
         .await;
 
@@ -913,7 +913,7 @@ impl ServerManager {
 
         self.push_system_message(
             "WARN",
-            format!("Restaurando copia de seguridad {}...", fname),
+            format!("Restoring backup {}...", fname),
         )
         .await;
 
@@ -932,7 +932,7 @@ impl ServerManager {
         self.push_system_message(
             "INFO",
             format!(
-                "Copia de seguridad {} restaurada. Botón de restauración bloqueado hasta el próximo encendido del servidor.",
+                "Backup {} restored. Restore button locked until the next server startup.",
                 filename
             ),
         )
@@ -953,7 +953,7 @@ impl ServerManager {
 
         self.push_system_message(
             "INFO",
-            format!("Copia de seguridad eliminada: {}", filename),
+            format!("Backup deleted: {}", filename),
         )
         .await;
         Ok(())
@@ -975,14 +975,14 @@ impl ServerManager {
         if status != ServerStatus::Offline {
             self.push_system_message(
                 "WARN",
-                "Modo Mantenimiento FTP solicitado: deteniendo únicamente esta instancia de Minecraft limpiamente...",
+                "FTP Maintenance Mode requested: cleanly stopping only this Minecraft instance...",
             )
             .await;
             self.stop_server_locked().await?;
         }
 
         let cfg = self.get_config().await;
-        self.push_system_message("INFO", format!("Iniciando servicio {}...", cfg.ftp.service_name))
+        self.push_system_message("INFO", format!("Starting {} service...", cfg.ftp.service_name))
             .await;
         ftp::start_ftp(&cfg.ftp).await?;
 
@@ -996,7 +996,7 @@ impl ServerManager {
         self.push_system_message(
             "INFO",
             format!(
-                "Modo Mantenimiento FTP ACTIVO (puerto {}, usuario {}, carpeta {}).",
+                "FTP Maintenance Mode ACTIVE (port {}, user {}, folder {}).",
                 cfg.ftp.ftp_port,
                 cfg.ftp.ftp_user,
                 relative_to_home(&cfg.minecraft.data_dir)
@@ -1012,7 +1012,7 @@ impl ServerManager {
         let _guard = self.lifecycle_lock.lock().await;
 
         let cfg = self.get_config().await;
-        self.push_system_message("INFO", format!("Deteniendo servicio {}...", cfg.ftp.service_name))
+        self.push_system_message("INFO", format!("Stopping {} service...", cfg.ftp.service_name))
             .await;
         ftp::stop_ftp(&cfg.ftp).await?;
 
@@ -1027,7 +1027,7 @@ impl ServerManager {
 
         self.push_system_message(
             "INFO",
-            "Modo Mantenimiento FTP desactivado (vsftpd detenido). El servidor permanece OFFLINE hasta que lo inicies manualmente con Start.",
+            "FTP Maintenance Mode closed (vsftpd stopped). Server remains OFFLINE until manually started with Start.",
         )
         .await;
         self.broadcast_status().await;
@@ -1048,7 +1048,7 @@ impl ServerManager {
         // Avoid overlapping with any manual stop, restart, Fabric update, or Maintenance FTP
         let Ok(_guard) = self.lifecycle_lock.try_lock() else {
             info!(
-                "Reinicio automático omitido porque ya hay una operación de ciclo de vida en curso."
+                "Automatic restart skipped because another lifecycle operation is already in progress."
             );
             return;
         };
@@ -1067,12 +1067,12 @@ impl ServerManager {
 
         self.push_system_message(
             "INFO",
-            "Ejecutando reinicio automático programado (save-all → stop → inicio)...",
+            "Running scheduled automatic restart (save-all → stop → start)...",
         )
         .await;
 
         if let Err(e) = self.stop_server_locked().await {
-            error!("Error deteniendo Minecraft durante reinicio automático: {}", e);
+            error!("Error stopping Minecraft during automatic restart: {}", e);
             return;
         }
 
@@ -1087,13 +1087,13 @@ impl ServerManager {
         if cfg.minecraft.auto_restart_backup {
             if let Err(e) = self.create_backup_locked().await {
                 error!(
-                    "Error creando copia de seguridad durante reinicio automático: {}",
+                    "Error creating backup during automatic restart: {}",
                     e
                 );
                 self.push_system_message(
                     "ERROR",
                     format!(
-                        "Error creando copia de seguridad antes del reinicio automático: {}",
+                        "Failed to create backup before automatic restart: {}",
                         e
                     ),
                 )
@@ -1103,12 +1103,12 @@ impl ServerManager {
 
         if let Err(e) = self.start_server_locked().await {
             error!(
-                "Error iniciando Minecraft tras reinicio automático programado: {}",
+                "Error starting Minecraft after scheduled automatic restart: {}",
                 e
             );
             self.push_system_message(
                 "ERROR",
-                format!("No se pudo reiniciar Minecraft automáticamente: {}", e),
+                format!("Failed to automatically restart Minecraft: {}", e),
             )
             .await;
         }
@@ -1177,7 +1177,7 @@ pub fn spawn_auto_restart_task(manager: Arc<ServerManager>) {
                 }
 
                 if let Err(e) = manager.send_command(chat_cmd).await {
-                    warn!("No se pudo enviar aviso de reinicio automático: {}", e);
+                    warn!("Could not send automatic restart warning: {}", e);
                     aborted = true;
                     break;
                 }
@@ -1531,15 +1531,15 @@ mod tests {
         assert_eq!(secs, vec![60, 30, 15, 5, 4, 3, 2, 1]);
         assert_eq!(
             AUTO_RESTART_COUNTDOWN_STEPS[0].1,
-            "say [Deneb] Reinicio automatico del servidor en 1 minuto."
+            "say [Deneb] Automatic server restart in 1 minute."
         );
         assert_eq!(
             AUTO_RESTART_COUNTDOWN_STEPS[7].1,
-            "say [Deneb] Reinicio automatico en 1..."
+            "say [Deneb] Automatic restart in 1..."
         );
         assert_eq!(
             AUTO_RESTART_FINAL_CHAT_CMD,
-            "say [Deneb] Guardando mundo y reiniciando servidor ahora..."
+            "say [Deneb] Saving world and restarting server now..."
         );
     }
 

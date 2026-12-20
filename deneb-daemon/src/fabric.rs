@@ -156,7 +156,7 @@ pub async fn update_fabric_server(
     manager
         .push_system_message(
             "INFO",
-            format!("Descargando {} desde Fabric Meta...", jar_name),
+            format!("Downloading {} from Fabric Meta...", jar_name),
         )
         .await;
 
@@ -190,7 +190,7 @@ pub async fn update_fabric_server(
                     manager
                         .push_system_message(
                             "WARN",
-                            format!("No se pudo eliminar JAR antiguo {}: {}", name, e),
+                            format!("Could not remove old JAR {}: {}", name, e),
                         )
                         .await;
                 }
@@ -208,7 +208,7 @@ pub async fn update_fabric_server(
         .push_system_message(
             "INFO",
             format!(
-                "Fabric actualizado correctamente a {} (runtime automático: {}).",
+                "Fabric updated successfully to {} (automatic runtime: {}).",
                 jar_name, java_label
             ),
         )

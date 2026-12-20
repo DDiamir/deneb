@@ -162,6 +162,89 @@ const HISTORY_CATEGORY_LABELS: Record<HistoryCategory, string> = {
   console: "World / Chat",
 };
 
+type HistoryActionTone =
+  | "start"
+  | "stop"
+  | "restart"
+  | "maintenance-open"
+  | "maintenance-close"
+  | "restore"
+  | "delete"
+  | "grant"
+  | "disable"
+  | "config"
+  | "fabric"
+  | "world";
+
+function getHistoryActionTone(entry: HistoryEntry): HistoryActionTone {
+  const act = entry.action.toLowerCase();
+  const detail = entry.detail.toLowerCase();
+
+  if (act.includes("status changed")) {
+    const target = detail.includes("→") ? detail.split("→").pop()!.trim() : detail;
+    if (target.includes("online")) return "start";
+    if (target.includes("offline") || target.includes("stopping")) return "stop";
+    if (target.includes("starting")) return "restart";
+    if (target.includes("maintenance")) return "maintenance-open";
+  }
+
+  if (act.includes("maintenance") || act.includes("ftp")) {
+    return act.includes("closed") || act.includes("disabled")
+      ? "maintenance-close"
+      : "maintenance-open";
+  }
+
+  if (act.includes("stop - backup")) return "stop";
+  if (act.includes("restart - backup")) return "restart";
+  if (act.includes("auto-restart")) return "restart";
+  if (act.includes("stop") && !act.includes("restart")) return "stop";
+  if (act.includes("restart")) return "restart";
+  if (act.includes("start") || act.includes("eula")) return "start";
+
+  if (act.includes("restor") || act.includes("retention")) return "restore";
+  if (act.includes("delet") || act.includes("kick")) return "delete";
+  if (act.includes("disabled mod") || act.includes("revok") || act.includes("remov")) return "disable";
+  if (
+    act.includes("enabled mod") ||
+    act.includes("grant") ||
+    act.includes("added to whitelist") ||
+    act.includes("created server instance") ||
+    act.includes("added external server")
+  ) {
+    return "grant";
+  }
+  if (act.includes("fabric")) return "fabric";
+  if (
+    act.includes("server.properties") ||
+    act.includes("daemon config") ||
+    act.includes("updated profile")
+  ) {
+    return "config";
+  }
+  if (act.includes("world") || act.includes("announcement") || act.includes("broadcast")) {
+    return "world";
+  }
+
+  switch (entry.category) {
+    case "power":
+      return "restart";
+    case "maintenance":
+      return "maintenance-open";
+    case "backup":
+      return "restore";
+    case "fabric":
+      return "fabric";
+    case "console":
+      return "world";
+    case "players":
+      return "grant";
+    case "instance":
+    case "config":
+    default:
+      return "config";
+  }
+}
+
 function loadHistoryStore(): HistoryEntry[] {
   try {
     const raw = localStorage.getItem(HISTORY_STORAGE_KEY);
@@ -319,8 +402,9 @@ function renderHistory(): void {
   }
 
   for (const entry of entries) {
+    const tone = getHistoryActionTone(entry);
     const tr = document.createElement("tr");
-    tr.className = `history-outcome-${entry.outcome}`;
+    tr.className = `history-outcome-${entry.outcome} history-tone-${tone}`;
 
     const tdTs = document.createElement("td");
     tdTs.className = "history-ts";
@@ -328,13 +412,16 @@ function renderHistory(): void {
 
     const tdCat = document.createElement("td");
     const catBadge = document.createElement("span");
-    catBadge.className = "badge";
+    catBadge.className = `badge history-cat-badge history-cat-${entry.category}`;
     catBadge.textContent = HISTORY_CATEGORY_LABELS[entry.category] ?? entry.category;
     tdCat.appendChild(catBadge);
 
     const tdAction = document.createElement("td");
     tdAction.className = "history-action";
-    tdAction.textContent = entry.action;
+    const actionPill = document.createElement("span");
+    actionPill.className = `history-action-pill history-tone-${tone}`;
+    actionPill.textContent = entry.action;
+    tdAction.appendChild(actionPill);
 
     const tdDetail = document.createElement("td");
     tdDetail.className = "history-detail";
@@ -766,7 +853,7 @@ function renderStatusAndControls(): void {
     btnMaintEnable.title = "Stops vsftpd and leaves the server OFFLINE until you click Start";
     ftpHint.classList.add("hidden");
   } else {
-    btnMaintEnable.className = "btn btn-secondary";
+    btnMaintEnable.className = "btn btn-maintenance-open";
     btnMaintEnableLabel.textContent = "Maintenance Mode (FTP)";
     btnMaintEnable.disabled = !connected || state.busyAction || ftpBlocked;
     btnMaintEnable.title = ftpBlocked
@@ -782,11 +869,17 @@ function renderStatusAndControls(): void {
   const gameAddr = getInstanceGameAddress();
   $("header-server-address").textContent = gameAddr;
   $("overview-server-address").textContent = gameAddr;
-  $("overview-status-text").textContent = st === "MAINTENANCE_FTP" ? "MAINTENANCE FTP" : st;
+  const overviewStatusEl = $("overview-status-text");
+  overviewStatusEl.textContent = st === "MAINTENANCE_FTP" ? "MAINTENANCE FTP" : st;
+  overviewStatusEl.className = `summary-status-value summary-status-${st.toLowerCase()}`;
   $("overview-data-dir").textContent = state.dataDir || "--";
-  $("overview-autorestart-text").textContent = state.autoRestartEnabled
+  const overviewAutoRestartEl = $("overview-autorestart-text");
+  overviewAutoRestartEl.textContent = state.autoRestartEnabled
     ? `Active (every ${minutesToClockHours(state.autoRestartIntervalMinutes)}h${state.autoRestartBackup ? " · backup" : ""})`
     : "Disabled";
+  overviewAutoRestartEl.className = state.autoRestartEnabled
+    ? "summary-val-active"
+    : "summary-val-muted";
 
   // Announcement & World Controls availability (only ONLINE)
   const canSendLive = connected && !state.busyAction && st === "ONLINE";
@@ -823,22 +916,41 @@ function renderStatusAndControls(): void {
 
   // Installed Fabric Info
   const info = state.installedFabric;
+  const fabricCurrentCard = $("fabric-current-card");
+  const fabricInstalledBadge = $("fabric-installed-badge");
+  const overviewFabricEl = $("overview-fabric-text");
+  const overviewJavaEl = $("overview-java-text");
   if (info) {
     const mc = info.mc_version ? `MC ${info.mc_version}` : "No JAR";
     $("fabric-meta-pill").textContent = `${mc} · ${info.selected_java_label} · ${state.memory}`;
-    $("overview-fabric-text").textContent = info.mc_version
+    overviewFabricEl.textContent = info.mc_version
       ? `MC ${info.mc_version}${info.loader_version ? ` · Loader ${info.loader_version}` : ""}`
       : "No Fabric JAR installed";
-    $("overview-java-text").textContent = info.selected_java_label;
+    overviewFabricEl.className = info.mc_version ? "summary-val-strong" : "summary-val-warn";
+    overviewJavaEl.textContent = info.selected_java_label;
+    overviewJavaEl.className = "summary-val-tech";
     $("fabric-cur-jar").textContent = info.jar_name ?? "Not detected";
     $("fabric-cur-mc").textContent = info.mc_version ?? "--";
     $("fabric-cur-loader").textContent = info.loader_version ?? "--";
     $("fabric-cur-launcher").textContent = info.launcher_version ?? "--";
     $("fabric-cur-java").textContent = `${info.selected_java_label} (${info.selected_java_bin})`;
+    fabricCurrentCard.classList.toggle("fabric-missing", !info.jar_name);
+    if (info.jar_name) {
+      fabricInstalledBadge.textContent = "Installed";
+      fabricInstalledBadge.className = "badge fabric-installed-badge fabric-installed-ok";
+    } else {
+      fabricInstalledBadge.textContent = "Not Installed";
+      fabricInstalledBadge.className = "badge fabric-installed-badge fabric-installed-missing";
+    }
   } else {
     $("fabric-meta-pill").textContent = "Minecraft Server · Fabric";
-    $("overview-fabric-text").textContent = "--";
-    $("overview-java-text").textContent = "--";
+    overviewFabricEl.textContent = "--";
+    overviewFabricEl.className = "summary-val-muted";
+    overviewJavaEl.textContent = "--";
+    overviewJavaEl.className = "summary-val-muted";
+    fabricCurrentCard.classList.add("fabric-missing");
+    fabricInstalledBadge.textContent = "Not Installed";
+    fabricInstalledBadge.className = "badge fabric-installed-badge fabric-installed-missing";
   }
 
   // Update overview player summary
@@ -1298,16 +1410,24 @@ function renderFabricSelectors(): void {
   const loaderSel = $<HTMLSelectElement>("fabric-loader-select");
   const instSel = $<HTMLSelectElement>("fabric-installer-select");
 
-  const prevMc = mcSel.value || state.fabricVersions.installed.mc_version || "";
-  const prevLoader = loaderSel.value || state.fabricVersions.installed.loader_version || "";
-  const prevInst = instSel.value || state.fabricVersions.installed.launcher_version || "";
+  const installedMc = state.fabricVersions.installed.mc_version;
+  const installedLoader = state.fabricVersions.installed.loader_version;
+  const installedLauncher = state.fabricVersions.installed.launcher_version;
+
+  const prevMc = mcSel.value || installedMc || "";
+  const prevLoader = loaderSel.value || installedLoader || "";
+  const prevInst = instSel.value || installedLauncher || "";
 
   const games = state.fabricVersions.game.filter((g) => !onlyStable || g.stable);
   mcSel.innerHTML = "";
   for (const g of games) {
     const opt = document.createElement("option");
     opt.value = g.version;
-    opt.textContent = g.stable ? g.version : `${g.version} (snapshot)`;
+    if (g.version === installedMc) {
+      opt.textContent = g.stable ? `${g.version} (current)` : `${g.version} (snapshot · current)`;
+    } else {
+      opt.textContent = g.stable ? g.version : `${g.version} (snapshot)`;
+    }
     mcSel.appendChild(opt);
   }
   if (prevMc && games.some((g) => g.version === prevMc)) {
@@ -1318,7 +1438,11 @@ function renderFabricSelectors(): void {
   for (const l of state.fabricVersions.loader) {
     const opt = document.createElement("option");
     opt.value = l.version;
-    opt.textContent = l.stable ? l.version : `${l.version} (beta)`;
+    if (l.version === installedLoader) {
+      opt.textContent = l.stable ? `${l.version} (current)` : `${l.version} (beta · current)`;
+    } else {
+      opt.textContent = l.stable ? l.version : `${l.version} (beta)`;
+    }
     loaderSel.appendChild(opt);
   }
   if (prevLoader && state.fabricVersions.loader.some((l) => l.version === prevLoader)) {
@@ -1329,7 +1453,11 @@ function renderFabricSelectors(): void {
   for (const i of state.fabricVersions.installer) {
     const opt = document.createElement("option");
     opt.value = i.version;
-    opt.textContent = i.stable ? i.version : `${i.version} (beta)`;
+    if (i.version === installedLauncher) {
+      opt.textContent = i.stable ? `${i.version} (current)` : `${i.version} (beta · current)`;
+    } else {
+      opt.textContent = i.stable ? i.version : `${i.version} (beta)`;
+    }
     instSel.appendChild(opt);
   }
   if (prevInst && state.fabricVersions.installer.some((i) => i.version === prevInst)) {

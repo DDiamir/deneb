@@ -93,11 +93,11 @@
               <span class="ui-icon" data-icon="server-start" aria-hidden="true"></span>
               Start
             </button>
-            <button class="btn btn-secondary btn-power-stop" id="btn-stop">
+            <button class="btn btn-power-stop" id="btn-stop">
               <span class="ui-icon" data-icon="server-stop" aria-hidden="true"></span>
               Stop
             </button>
-            <button class="btn btn-secondary" id="btn-restart">
+            <button class="btn btn-power-restart" id="btn-restart">
               <span class="ui-icon" data-icon="server-restart" aria-hidden="true"></span>
               Restart
             </button>
@@ -107,7 +107,7 @@
 
           <div class="control-group control-group-maintenance">
             <span class="control-group-label">Transfer</span>
-            <button class="btn btn-secondary" id="btn-maintenance-enable">
+            <button class="btn btn-maintenance-open" id="btn-maintenance-enable">
               <span class="ui-icon" data-icon="maintenance-wrench" aria-hidden="true"></span>
               <span id="btn-maintenance-enable-label">Maintenance Mode (FTP)</span>
             </button>
@@ -235,7 +235,7 @@
             </div>
 
             <div class="overview-details-grid">
-              <div class="card">
+              <div class="card overview-summary-card">
                 <div class="card-header">
                   <h3>Instance Summary</h3>
                   <button
@@ -247,11 +247,11 @@
                     <span id="btn-overview-copy-address-label">Copy Address</span>
                   </button>
                 </div>
-                <dl class="info-dl">
+                <dl class="info-dl overview-summary-dl">
                   <dt>Server Address</dt>
                   <dd><code id="overview-server-address">--</code></dd>
                   <dt>Status</dt>
-                  <dd id="overview-status-text">OFFLINE</dd>
+                  <dd><span class="summary-status-value summary-status-offline" id="overview-status-text">OFFLINE</span></dd>
                   <dt>Fabric / MC</dt>
                   <dd id="overview-fabric-text">--</dd>
                   <dt>Java Runtime</dt>
@@ -517,11 +517,12 @@
             </div>
 
             <div class="fabric-grid">
-              <div class="card">
+              <div class="card fabric-current-card" id="fabric-current-card">
                 <div class="card-header">
                   <h3>Current Server Installation</h3>
+                  <span class="badge fabric-installed-badge fabric-installed-missing" id="fabric-installed-badge">Not Installed</span>
                 </div>
-                <dl class="info-dl">
+                <dl class="info-dl fabric-current-dl">
                   <dt>JAR File</dt>
                   <dd><code id="fabric-cur-jar">--</code></dd>
                   <dt>Minecraft</dt>
@@ -677,15 +678,15 @@
                     Backups are archived as <code>.tar.gz</code> while the server is completely stopped (<code>OFFLINE</code>).
                   </p>
                   <div class="backup-actions-grid">
-                    <button class="btn btn-secondary" id="btn-stop-backup">
+                    <button class="btn btn-backup-stop" id="btn-stop-backup">
                       <span class="ui-icon" data-icon="stop-backup" aria-hidden="true"></span>
                       Stop - Backup
                     </button>
-                    <button class="btn btn-secondary" id="btn-restart-backup">
+                    <button class="btn btn-backup-restart" id="btn-restart-backup">
                       <span class="ui-icon" data-icon="restart-backup" aria-hidden="true"></span>
                       Restart - Backup
                     </button>
-                    <button class="btn btn-secondary" id="btn-restore-backup">
+                    <button class="btn btn-backup-restore" id="btn-restore-backup">
                       <span class="ui-icon" data-icon="restore-backup" aria-hidden="true"></span>
                       Restore Backup
                     </button>
