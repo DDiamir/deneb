@@ -2741,6 +2741,7 @@ select.server-select {
 .history-table-wrap {
   flex: 1;
   min-height: 0;
+  overflow-x: auto;
 }
 
 .history-ts {
@@ -2837,6 +2838,16 @@ select.server-select {
   color: #2dd4bf;
   background: rgba(45, 212, 191, 0.15);
   border-color: rgba(45, 212, 191, 0.42);
+}
+
+.history-cat-cell {
+  white-space: nowrap;
+}
+
+.history-cat-badge {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
 }
 
 .history-cat-power {

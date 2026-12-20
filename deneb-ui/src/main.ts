@@ -411,6 +411,7 @@ function renderHistory(): void {
     tdTs.textContent = formatBackupTimestamp(entry.timestamp);
 
     const tdCat = document.createElement("td");
+    tdCat.className = "history-cat-cell";
     const catBadge = document.createElement("span");
     catBadge.className = `badge history-cat-badge history-cat-${entry.category}`;
     catBadge.textContent = HISTORY_CATEGORY_LABELS[entry.category] ?? entry.category;
