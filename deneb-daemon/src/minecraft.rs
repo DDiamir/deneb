@@ -1021,26 +1021,16 @@ impl ServerManager {
             if rt.status == ServerStatus::MaintenanceFtp {
                 rt.status = ServerStatus::Offline;
             }
+            rt.next_auto_restart_at = None;
         }
+        self.auto_restart_notify.notify_one();
+
+        self.push_system_message(
+            "INFO",
+            "Modo Mantenimiento FTP desactivado (vsftpd detenido). El servidor permanece OFFLINE hasta que lo inicies manualmente con Start.",
+        )
+        .await;
         self.broadcast_status().await;
-
-        let installed = detect_fabric_jar(&cfg.minecraft);
-        let eula_ok = is_eula_accepted(&cfg.minecraft.data_dir);
-
-        if installed.jar_name.is_some() && eula_ok {
-            self.push_system_message(
-                "INFO",
-                "FTP desactivado. Iniciando automáticamente servidor Minecraft Fabric...",
-            )
-            .await;
-            self.start_server_locked().await?;
-        } else {
-            self.push_system_message(
-                "INFO",
-                "FTP desactivado. Instala Fabric y acepta el EULA antes de encender Minecraft.",
-            )
-            .await;
-        }
 
         Ok(())
     }

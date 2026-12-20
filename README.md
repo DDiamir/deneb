@@ -29,19 +29,31 @@ Deneb cleanly separates server execution from the graphical interface using a mi
   - **Automatic per-instance isolation:** Host anything from a single server to multiple independent instances on the same machine without mixing worlds, mods, or configurations:
     - **Instance 1 (primary):** `~/deneb/server`, `~/deneb/backups`, and port `8765`.
     - **Additional instances:** `~/deneb_2/server`, `~/deneb_2/backups` (port `8766`), `~/deneb_3/server`, `~/deneb_3/backups` (port `8767`), and so on.
-- **Client PC (Linux Desktop):** Runs the native `deneb-ui` application (built with **Tauri v2** and a lightweight TypeScript/Vite frontend) to manage one or multiple servers — both across separate machines and across multiple isolated instances on the same Server PC — via the top-bar profile switcher without opening SSH terminals. From the **Add Server** modal in `deneb-ui`, you can either provision a brand-new isolated instance directly on an already-connected Server PC (**New Instance (Same Server PC)** — automatically creating its isolated directories, next port, `config_N.toml`, `systemd` user service, and `auth_token`, then saving and switching to the new profile) or connect an **External Server PC**.
+- **Client PC (Linux Desktop):** Runs the native `deneb-ui` application (built with **Tauri v2** and a lightweight TypeScript/Vite frontend) using a two-level layout: a global sidebar for switching across servers and isolated instances, opening **Settings**, or clicking **Add Server** (**New Instance (Same Server PC)** with safe defaults and collapsible advanced options, or **External Server PC**), paired with per-instance tabs (`Overview`, `Console`, `Players`, `Mods & Config`, `Fabric Versions`, `Backup & Auto-Restart`, and client-side `History`).
 
 ### Key Features
 
-- **Multi-server and multi-instance support:** Manage multiple servers across separate machines or host several isolated instances on the same Server PC, switch between them instantly from the `deneb-ui` top-bar profile selector, and provision extra isolated instances directly from **Add Server** in `deneb-ui` (or via `--new-instance` in `deploy.sh` / `setup-server.sh`).
+- **Multi-server and multi-instance support:** Manage multiple servers across separate machines or host several isolated instances on the same Server PC, switch between them instantly from the `deneb-ui` global sidebar, and provision extra isolated instances directly from **Add Server** in `deneb-ui` (or via `--new-instance` in `deploy.sh` / `setup-server.sh`).
 - **Dynamic, auto-tuned RAM:** Launches Java with `-Xms2G -Xmx<limit>` (without `-XX:+AlwaysPreTouch` so unused memory is not pre-allocated while idle) and defaults to a safe limit equal to ~70% of the server's physical RAM.
 - **Automatic Java 8 / Java 17 / Java 21 selection (Minecraft Fabric 1.14+):** Detects the Minecraft version from the installed Fabric JAR and automatically picks **Eclipse Temurin 8** (`1.14` – `1.16.5`), **Eclipse Temurin 17** (`1.17` – `1.20.4`), or **Eclipse Temurin 21** (`1.20.5+`), filtering and adjusting JVM flags to guarantee full compatibility on every version.
-- **Live console and telemetry:** WebSocket log streaming with level-based highlighting (`INFO`, `WARN`, `ERROR`), command history (`↑`/`↓`), and metrics every 2 seconds (host CPU, total/used host RAM, exact Java process RSS RAM, and uptime).
+- **Instance Overview, live console, and activity history:** One-click **Copy Address** (`host:port`), key metrics with compact progress bars (Java RAM vs. allocated, CPU, uptime, online players), and a collapsible **World Controls** drawer (time, weather, and common gamerules via console commands). The **Console** tab adds client-side `INFO` / `WARN` / `ERROR` level toggles, **Hide Console Noise**, text/regex (`/pattern/`) filtering, and a compact quick announcement bar (`say` / `tellraw`) reusing the existing command channel. The **History** tab provides a locally persisted, filterable client-side activity log with **JSON / CSV** export (daemon-side audit logging is not currently exposed).
 - **Complete UI-driven management:** Official **Fabric** installer and updater from `meta.fabricmc.net`, alphabetically sorted `.jar` mod management (`Enable` / `Disable`, with files transferred safely via FTP Maintenance Mode), `server.properties` editor (preserving comments), and player management (`Online Players` with live search, `Whitelist`, `Operators`, `Kick`).
-- **Power and backup controls (configurable `max_backups` retention, default `2`):** Clean top bar with the **3 server power controls** (**Start**, **Stop**, **Restart**) plus **Maintenance Mode (FTP)** access, and a unified **Backup & Auto-Restart** tab with **Stop - Backup**, **Restart - Backup**, **Restore Backup**, the **Max backups** retention setting, and a read-only **Existing Backups** list. Every backup runs while the server is completely stopped (`OFFLINE`) using the format `Backup_<Day>_<EnglishMonth>_<Year>_<HH-MM>.tar.gz` inside `~/deneb/backups`, archiving only `mods/`, `world/`, `usercache.json`, `ops.json`, `server.properties`, and `whitelist.json`, and keeping **at most `max_backups` archives** (default `2`, configurable from `1` to `50` in **Backup & Auto-Restart**; lowering the limit when surplus backups exist prompts for confirmation and prunes the oldest ones immediately). After restoring a backup, further restores remain locked until the server is started and running again to prevent redundant restores without activity.
+- **Power and backup controls (configurable `max_backups` retention, default `2`):** Clean control strip separating **Power** (**Start**, **Stop**, **Restart**) from **Transfer** (**Maintenance Mode (FTP)** / **Close Maintenance Mode (FTP)**), and a unified **Backup & Auto-Restart** tab with **Stop - Backup**, **Restart - Backup**, **Restore Backup**, the **Max backups** retention setting, and a read-only **Existing Backups** list. Every backup runs while the server is completely stopped (`OFFLINE`) using the format `Backup_<Day>_<EnglishMonth>_<Year>_<HH-MM>.tar.gz` inside `~/deneb/backups`, archiving only `mods/`, `world/`, `usercache.json`, `ops.json`, `server.properties`, and `whitelist.json`, and keeping **at most `max_backups` archives** (default `2`, configurable from `1` to `50` in **Backup & Auto-Restart**; lowering the limit when surplus backups exist prompts for confirmation and prunes the oldest ones immediately). After restoring a backup, further restores remain locked until the server is started and running again to prevent redundant restores without activity.
 - **Automatic dual connection (LAN + VPN):** Lets you configure a primary endpoint (local network) and an optional secondary endpoint (VPN such as Tailscale or a domain). On startup, the app probes both in parallel with an **800 ms** timeout and connects to whichever responds first.
 - **Per-instance scheduled auto-restart:** Built into the **Backup & Auto-Restart** tab with an **interactive analog clock (`1`–`12` hours)** to schedule periodic restarts (by clicking or dragging the dial). By default, it restarts without creating a backup; optionally, **"Create backup before each automatic restart"** can be enabled (after a mandatory 5-second countdown warning explaining the configured retention limit). It runs only while the server is `ONLINE`, shows a countdown indicator in the top bar, broadcasts progressive in-game chat warnings (`1 min`, `30s`, `15s`, and `5, 4, 3, 2, 1s`), runs `save-all`, and cleanly restarts Java without colliding with manual actions or Maintenance Mode.
-- **Maintenance Mode (FTP):** Safely stops only the selected instance's Java process (`save-all` → `stop`), waits for a clean exit, and temporarily starts `vsftpd` so you can transfer full worlds, datapacks, or heavy modpacks with **FileZilla** (`deneb/server`, `deneb_2/server`, etc.); when finished, it stops FTP and starts Minecraft again automatically.
+- **Maintenance Mode (FTP):** Safely stops only the selected instance's Java process (`save-all` → `stop`), waits for a clean exit, and temporarily starts `vsftpd` so you can transfer full worlds, datapacks, or heavy modpacks with **FileZilla** (`deneb/server`, `deneb_2/server`, etc.); when finished, it stops FTP and leaves the server `OFFLINE` until you manually click **Start**.
+
+### Screenshots
+
+| Overview | Live Console |
+| :---: | :---: |
+| ![Deneb Overview](docs/screenshots/overview.png) | ![Deneb Live Console](docs/screenshots/console.png) |
+| Global instance sidebar, separated **Power** / **Transfer** strip, telemetry cards, **Instance Summary**, and collapsible **World Controls**. | Live pure-black console with text/regex filtering, `INFO`/`WARN`/`ERROR` toggles, **Hide Console Noise**, **Autoscroll**, quick in-game announcements, and command input. |
+
+| Backup & Auto-Restart | Activity History |
+| :---: | :---: |
+| ![Deneb Backup and Auto-Restart](docs/screenshots/backup-auto-restart.png) | ![Deneb Activity History](docs/screenshots/history.png) |
+| Interactive `1`–`12h` analog auto-restart dial, backup actions, **Max backups** retention limit, and **Existing Backups** list. | Locally persisted client-side activity log with text/category filters, event counter, and **Export JSON** / **Export CSV**. |
 
 ---
 
@@ -274,6 +286,9 @@ On your **Client PC**, install frontend dependencies, compile the native Tauri v
    npm run tauri build -- --no-bundle
    ```
 
+   - `npm install` downloads the frontend dependencies into `deneb-ui/node_modules/`.
+   - `npm run tauri build -- --no-bundle` compiles the frontend and Rust backend while skipping `.deb`, `.rpm`, and `.AppImage` installer packaging, producing only the standalone Linux binary at `src-tauri/target/release/deneb-ui`.
+
 2. **Install the binary, application icon, and desktop entry (`bash`, `zsh`, and `fish` compatible):**
 
    ```bash
@@ -297,6 +312,12 @@ On your **Client PC**, install frontend dependencies, compile the native Tauri v
    update-desktop-database ~/.local/share/applications 2>/dev/null || true
    ```
 
+   - `mkdir -p ...` ensures the target user directories under `~/.local/` exist.
+   - `install -m 755` copies the compiled executable to `~/.local/bin/deneb-ui` with execute permissions (`0755`).
+   - `install -m 644` copies the application icon to `~/.local/share/icons/hicolor/128x128/apps/deneb.png`.
+   - The `printf` block creates the desktop launcher at `~/.local/share/applications/deneb.desktop` without relying on shell-specific heredocs (keeping it compatible with `bash`, `zsh`, and `fish`).
+   - `update-desktop-database` refreshes your desktop environment's application menu cache (ignored gracefully if `desktop-file-utils` is not installed).
+
    *(Make sure `~/.local/bin` is in your `$PATH` if you want to launch `deneb-ui` directly from a terminal.)*
 
 3. **Clean up temporary frontend/Rust build directories** inside `deneb-ui/`:
@@ -305,6 +326,8 @@ On your **Client PC**, install frontend dependencies, compile the native Tauri v
    rm -rf dist src-tauri/target src-tauri/gen node_modules
    cd ..
    ```
+
+   Once the binary, icon, and `.desktop` entry have been copied into `~/.local/`, the temporary `dist`, `src-tauri/target`, `src-tauri/gen`, and `node_modules` directories are no longer needed to run the application. Removing them keeps the repository clean and leaves **`~/.local/bin/deneb-ui`** as the **only** remaining copy of the `deneb-ui` executable.
 
 ### Step 4: Connect `deneb-ui` and Launch Your First Server
 

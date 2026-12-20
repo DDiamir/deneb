@@ -243,3 +243,26 @@ export interface CreateInstanceResponse {
   data_dir: string;
   backups_dir: string;
 }
+
+export type HistoryCategory =
+  | "power"
+  | "maintenance"
+  | "backup"
+  | "instance"
+  | "config"
+  | "players"
+  | "fabric"
+  | "console";
+
+export type HistoryOutcome = "success" | "info" | "warn" | "error";
+
+export interface HistoryEntry {
+  id: string;
+  timestamp: string;
+  server_id: string;
+  server_name: string;
+  category: HistoryCategory;
+  action: string;
+  detail: string;
+  outcome: HistoryOutcome;
+}

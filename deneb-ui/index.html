@@ -7,83 +7,93 @@
     <title>Deneb</title>
   </head>
   <body>
-    <div id="app">
-      <!-- Top Status & Metrics Header -->
-      <header class="topbar">
-        <div class="topbar-brand">
+    <div id="app" class="app-shell">
+      <!-- Level 1: Global Sidebar (Instances & Global Actions) -->
+      <aside class="global-sidebar" aria-label="Servers and global navigation">
+        <div class="sidebar-brand">
           <img src="/icon.png" alt="Deneb" class="brand-logo" />
           <div class="brand-text">
             <div class="brand-title">Deneb</div>
-            <div class="brand-sub" id="fabric-meta-pill">Minecraft Server · Fabric</div>
-          </div>
-          <div class="server-switcher">
-            <select
-              id="server-profile-select"
-              class="input input-sm server-select"
-              aria-label="Select server profile"
-              title="Switch between servers or instances"
-            ></select>
-            <button
-              class="btn btn-secondary btn-sm"
-              id="btn-add-server"
-              title="Add another Deneb server or instance"
-            >
-              <span class="ui-icon ui-icon-sm" data-icon="server-add" aria-hidden="true"></span>
-              Add Server
-            </button>
-          </div>
-          <span class="status-badge status-offline" id="server-status-badge">OFFLINE</span>
-        </div>
-
-        <div class="topbar-metrics">
-          <div class="metric-chip">
-            <span class="metric-label">Host CPU</span>
-            <span class="metric-value" id="metric-cpu">--%</span>
-            <div class="metric-bar"><div class="metric-bar-fill" id="metric-cpu-bar"></div></div>
-          </div>
-          <div class="metric-chip">
-            <span class="metric-label">Host RAM</span>
-            <span class="metric-value" id="metric-host-ram">-- / --</span>
-            <div class="metric-bar"><div class="metric-bar-fill" id="metric-host-ram-bar"></div></div>
-          </div>
-          <div class="metric-chip metric-chip-accent">
-            <span class="metric-label">Java RAM (RSS)</span>
-            <span class="metric-value" id="metric-java-ram">0.00 GB</span>
-            <span class="metric-sub" id="metric-uptime">Uptime: --</span>
+            <div class="brand-sub-static">Fabric Manager</div>
           </div>
         </div>
 
-        <div class="topbar-connection">
-          <span class="conn-badge conn-disconnected" id="conn-badge">Disconnected</span>
+        <div class="sidebar-section">
+          <div class="sidebar-section-header">
+            <span class="sidebar-section-label">Instances</span>
+            <span class="sidebar-section-count" id="sidebar-server-count">0</span>
+          </div>
+          <div
+            class="sidebar-server-list"
+            id="sidebar-server-list"
+            role="listbox"
+            aria-label="Configured servers"
+          ></div>
+        </div>
+
+        <div class="sidebar-footer">
           <button
-            class="btn-icon"
-            id="btn-reconnect"
-            title="Reconnect now (Primary / Secondary)"
-            aria-label="Reconnect now"
+            class="btn btn-secondary btn-sm sidebar-action-btn"
+            id="btn-add-server"
+            title="Add another Deneb server or create an isolated instance"
           >
-            <span class="ui-icon" data-icon="connection-refresh" aria-hidden="true"></span>
+            <span class="ui-icon ui-icon-sm" data-icon="server-add" aria-hidden="true"></span>
+            Add Server
           </button>
           <button
-            class="btn-icon"
+            class="btn btn-ghost btn-sm sidebar-action-btn"
             id="btn-open-settings"
             title="Connection and server settings"
-            aria-label="Settings"
           >
-            <span class="ui-icon" data-icon="settings-gear" aria-hidden="true"></span>
+            <span class="ui-icon ui-icon-sm" data-icon="settings-gear" aria-hidden="true"></span>
+            Settings
           </button>
         </div>
-      </header>
+      </aside>
 
-      <!-- Server Lifecycle Control Strip -->
-      <section class="control-strip">
-        <div class="control-groups">
-          <div class="control-group control-group-box" role="group" aria-label="Server power">
-            <span class="control-group-label">Server</span>
-            <button class="btn btn-success" id="btn-start">
+      <!-- Level 2: Active Instance Workspace -->
+      <div class="workspace-shell">
+        <!-- Instance Header -->
+        <header class="instance-header">
+          <div class="instance-header-identity">
+            <div class="instance-header-title-row">
+              <h1 class="instance-title" id="active-server-title">No Server Selected</h1>
+              <span class="status-badge status-offline" id="server-status-badge">OFFLINE</span>
+            </div>
+            <div class="brand-sub" id="fabric-meta-pill">Minecraft Server · Fabric</div>
+          </div>
+
+          <div class="instance-header-right">
+            <button
+              type="button"
+              class="address-chip"
+              id="btn-copy-address"
+              title="Copy server address (host:port)"
+            >
+              <code id="header-server-address">--</code>
+              <span class="address-chip-action" id="btn-copy-address-label">Copy Address</span>
+            </button>
+            <span class="conn-badge conn-disconnected" id="conn-badge">Disconnected</span>
+            <button
+              class="btn-icon"
+              id="btn-reconnect"
+              title="Reconnect now (Primary / Secondary)"
+              aria-label="Reconnect now"
+            >
+              <span class="ui-icon" data-icon="connection-refresh" aria-hidden="true"></span>
+            </button>
+          </div>
+        </header>
+
+        <!-- Server Lifecycle Control Strip (Power vs Maintenance visually separated) -->
+        <section class="control-strip">
+          <div class="control-group control-group-power" role="group" aria-label="Server power controls">
+            <span class="control-group-label">Power</span>
+            <button class="btn btn-start-primary" id="btn-start">
               <span class="ui-icon" data-icon="server-start" aria-hidden="true"></span>
               Start
             </button>
-            <button class="btn btn-danger" id="btn-stop">
+            <button class="btn btn-secondary btn-power-stop" id="btn-stop">
               <span class="ui-icon" data-icon="server-stop" aria-hidden="true"></span>
               Stop
             </button>
@@ -92,484 +102,690 @@
               Restart
             </button>
           </div>
-        </div>
 
-        <div class="control-divider"></div>
+          <div class="control-divider"></div>
 
-        <div class="control-maintenance">
-          <button class="btn btn-warning-outline" id="btn-maintenance-enable">
-            <span class="ui-icon" data-icon="maintenance-wrench" aria-hidden="true"></span>
-            Maintenance Mode (FTP)
+          <div class="control-group control-group-maintenance">
+            <span class="control-group-label">Transfer</span>
+            <button class="btn btn-secondary" id="btn-maintenance-enable">
+              <span class="ui-icon" data-icon="maintenance-wrench" aria-hidden="true"></span>
+              <span id="btn-maintenance-enable-label">Maintenance Mode (FTP)</span>
+            </button>
+            <span class="ftp-unavailable-hint hidden" id="ftp-unavailable-hint">
+              <code>vsftpd</code> / <code>sudoers</code> is not configured on the server
+            </span>
+          </div>
+
+          <div class="auto-restart-pill hidden" id="auto-restart-badge" title="Next scheduled automatic restart">
+            <span class="ui-icon ui-icon-sm" data-icon="auto-restart-clock" aria-hidden="true"></span>
+            <span id="auto-restart-badge-text">Auto-Restart: --</span>
+          </div>
+        </section>
+
+        <!-- Clean Server Onboarding Banner (No Fabric JAR installed) -->
+        <section class="onboarding-banner hidden" id="clean-server-banner">
+          <div class="onboarding-banner-text">
+            <strong>Empty server detected:</strong> no Minecraft Fabric JAR was found in
+            <code id="clean-server-dir">~/deneb/server</code> yet.
+          </div>
+          <button class="btn btn-primary btn-sm" id="btn-goto-fabric">
+            Install from Fabric Versions
           </button>
-          <span class="ftp-unavailable-hint hidden" id="ftp-unavailable-hint">
-            <code>vsftpd</code> / <code>sudoers</code> is not configured on the server
-          </span>
-        </div>
-
-        <div class="auto-restart-pill hidden" id="auto-restart-badge" title="Next scheduled automatic restart">
-          <span class="ui-icon ui-icon-sm" data-icon="auto-restart-clock" aria-hidden="true"></span>
-          <span id="auto-restart-badge-text">Auto-Restart: --</span>
-        </div>
-      </section>
-
-      <!-- Clean Server Onboarding Banner (No Fabric JAR installed) -->
-      <section class="onboarding-banner hidden" id="clean-server-banner">
-        <div class="onboarding-banner-text">
-          <strong>Empty server detected:</strong> no Minecraft Fabric JAR was found in
-          <code id="clean-server-dir">~/deneb/server</code> yet.
-        </div>
-        <button class="btn btn-primary btn-sm" id="btn-goto-fabric">
-          Install from Fabric Versions
-        </button>
-      </section>
-
-      <!-- Active FTP Maintenance Banner -->
-      <section class="ftp-banner hidden" id="ftp-banner">
-        <div class="ftp-banner-info">
-          <div class="ftp-banner-title">
-            <span class="ftp-pulse"></span>
-            FTP Maintenance Mode Active — Minecraft stopped and <code>vsftpd</code> listening
-          </div>
-          <div class="ftp-credentials">
-            <div class="ftp-field">
-              <span class="ftp-field-label">Host</span>
-              <code id="ftp-host-val">--</code>
-              <button class="btn-copy" data-copy-target="ftp-host-val" title="Copy Host">Copy</button>
-            </div>
-            <div class="ftp-field">
-              <span class="ftp-field-label">Port</span>
-              <code id="ftp-port-val">21</code>
-              <button class="btn-copy" data-copy-target="ftp-port-val" title="Copy Port">Copy</button>
-            </div>
-            <div class="ftp-field">
-              <span class="ftp-field-label">Username</span>
-              <code id="ftp-user-val">--</code>
-              <button class="btn-copy" data-copy-target="ftp-user-val" title="Copy Username">Copy</button>
-            </div>
-            <div class="ftp-field">
-              <span class="ftp-field-label">Instance folder</span>
-              <code id="ftp-dir-val">--</code>
-              <button class="btn-copy" data-copy-target="ftp-dir-val" title="Copy Folder">Copy</button>
-            </div>
-          </div>
-        </div>
-        <button class="btn btn-success btn-lg" id="btn-maintenance-disable">
-          Close FTP &amp; Start Minecraft
-        </button>
-      </section>
-
-      <!-- Navigation Tabs -->
-      <nav class="tabs" role="tablist">
-        <button class="tab-btn active" data-tab="console" role="tab">
-          <span class="ui-icon" data-icon="tab-console" aria-hidden="true"></span>
-          Console
-        </button>
-        <button class="tab-btn" data-tab="players" role="tab">
-          <span class="ui-icon" data-icon="tab-players" aria-hidden="true"></span>
-          Players <span class="tab-pill" id="tab-players-count">0</span>
-        </button>
-        <button class="tab-btn" data-tab="mods-props" role="tab">
-          <span class="ui-icon" data-icon="tab-mods" aria-hidden="true"></span>
-          Mods &amp; Config
-        </button>
-        <button class="tab-btn" data-tab="fabric" role="tab">
-          <span class="ui-icon" data-icon="tab-fabric" aria-hidden="true"></span>
-          Fabric Versions
-        </button>
-        <button class="tab-btn" data-tab="auto-restart" role="tab">
-          <span class="ui-icon" data-icon="auto-restart-clock" aria-hidden="true"></span>
-          Backup &amp; Auto-Restart
-        </button>
-      </nav>
-
-      <!-- Main Workspace -->
-      <main class="main-content">
-        <!-- TAB 1: CONSOLE -->
-        <section class="tab-panel active" id="panel-console">
-          <div class="console-toolbar">
-            <div class="console-toolbar-left">
-              <input
-                type="text"
-                id="console-filter"
-                class="input input-sm"
-                placeholder="Filter console output..."
-              />
-              <label class="checkbox-label">
-                <input type="checkbox" id="console-autoscroll" checked />
-                Autoscroll
-              </label>
-            </div>
-            <div class="console-toolbar-right">
-              <span class="muted-text" id="console-line-count">0 lines</span>
-              <button class="btn btn-ghost btn-sm" id="btn-console-clear">Clear view</button>
-            </div>
-          </div>
-
-          <div class="console-output" id="console-output"></div>
-
-          <form class="console-input-bar" id="console-form">
-            <span class="console-prompt">&gt;</span>
-            <input
-              type="text"
-              id="console-input"
-              class="console-input"
-              placeholder="Enter a command..."
-              autocomplete="off"
-              spellcheck="false"
-            />
-            <button type="submit" class="btn btn-primary btn-sm">Send</button>
-          </form>
         </section>
 
-        <!-- TAB 2: PLAYERS -->
-        <section class="tab-panel" id="panel-players">
-          <div class="panel-header">
-            <div>
-              <h2>Player Management</h2>
-              <p class="muted-text">Live online players, operators, and whitelist</p>
+        <!-- Active FTP Maintenance Banner -->
+        <section class="ftp-banner hidden" id="ftp-banner">
+          <div class="ftp-banner-info">
+            <div class="ftp-banner-title">
+              <span class="ftp-pulse"></span>
+              FTP Maintenance Mode Active — Minecraft stopped and <code>vsftpd</code> listening
             </div>
-            <button class="btn btn-secondary btn-sm" id="btn-players-refresh">Refresh (list)</button>
+            <div class="ftp-credentials">
+              <div class="ftp-field">
+                <span class="ftp-field-label">Host</span>
+                <code id="ftp-host-val">--</code>
+                <button class="btn-copy" data-copy-target="ftp-host-val" title="Copy Host">Copy</button>
+              </div>
+              <div class="ftp-field">
+                <span class="ftp-field-label">Port</span>
+                <code id="ftp-port-val">21</code>
+                <button class="btn-copy" data-copy-target="ftp-port-val" title="Copy Port">Copy</button>
+              </div>
+              <div class="ftp-field">
+                <span class="ftp-field-label">Username</span>
+                <code id="ftp-user-val">--</code>
+                <button class="btn-copy" data-copy-target="ftp-user-val" title="Copy Username">Copy</button>
+              </div>
+              <div class="ftp-field">
+                <span class="ftp-field-label">Instance folder</span>
+                <code id="ftp-dir-val">--</code>
+                <button class="btn-copy" data-copy-target="ftp-dir-val" title="Copy Folder">Copy</button>
+              </div>
+            </div>
           </div>
+          <button
+            class="btn btn-warning btn-lg"
+            id="btn-maintenance-disable"
+            title="Stops vsftpd and leaves the server OFFLINE until you click Start"
+          >
+            Close Maintenance Mode (FTP)
+          </button>
+        </section>
 
-          <div class="players-grid">
-            <div class="card">
-              <div class="card-header">
-                <h3>Online Players</h3>
-                <span class="badge" id="online-count-badge">0 online</span>
+        <!-- Instance Navigation Tabs -->
+        <nav class="tabs" role="tablist">
+          <button class="tab-btn active" data-tab="overview" role="tab">
+            Overview
+          </button>
+          <button class="tab-btn" data-tab="console" role="tab">
+            <span class="ui-icon" data-icon="tab-console" aria-hidden="true"></span>
+            Console
+          </button>
+          <button class="tab-btn" data-tab="players" role="tab">
+            <span class="ui-icon" data-icon="tab-players" aria-hidden="true"></span>
+            Players <span class="tab-pill" id="tab-players-count">0</span>
+          </button>
+          <button class="tab-btn" data-tab="mods-props" role="tab">
+            <span class="ui-icon" data-icon="tab-mods" aria-hidden="true"></span>
+            Mods &amp; Config
+          </button>
+          <button class="tab-btn" data-tab="fabric" role="tab">
+            <span class="ui-icon" data-icon="tab-fabric" aria-hidden="true"></span>
+            Fabric Versions
+          </button>
+          <button class="tab-btn" data-tab="auto-restart" role="tab">
+            <span class="ui-icon" data-icon="auto-restart-clock" aria-hidden="true"></span>
+            Backup &amp; Auto-Restart
+          </button>
+          <button class="tab-btn" data-tab="history" role="tab">
+            <span class="ui-icon" data-icon="restore-backup" aria-hidden="true"></span>
+            History
+          </button>
+        </nav>
+
+        <!-- Main Workspace -->
+        <main class="main-content">
+          <!-- TAB 0: OVERVIEW -->
+          <section class="tab-panel active" id="panel-overview">
+            <div class="overview-metrics-grid">
+              <div class="metric-chip">
+                <span class="metric-label">Java RAM (RSS)</span>
+                <span class="metric-value" id="metric-java-ram">0.00 GB</span>
+                <div class="metric-bar"><div class="metric-bar-fill metric-bar-accent" id="metric-java-ram-bar"></div></div>
+                <span class="metric-sub" id="metric-java-ram-sub">Limit: --</span>
               </div>
-              <input
-                type="text"
-                id="online-players-filter"
-                class="input input-sm players-search-input"
-                placeholder="Search online players"
-              />
-              <div id="online-players-list" class="list-container"></div>
+              <div class="metric-chip">
+                <span class="metric-label">Host CPU</span>
+                <span class="metric-value" id="metric-cpu">--%</span>
+                <div class="metric-bar"><div class="metric-bar-fill" id="metric-cpu-bar"></div></div>
+                <span class="metric-sub" id="metric-host-ram-sub">Host RAM: -- / --</span>
+              </div>
+              <div class="metric-chip">
+                <span class="metric-label">Server Uptime</span>
+                <span class="metric-value" id="metric-uptime">--</span>
+                <div class="metric-bar"><div class="metric-bar-fill metric-bar-muted" id="metric-uptime-bar"></div></div>
+                <span class="metric-sub" id="metric-host-uptime-sub">Host uptime: --</span>
+              </div>
+              <div class="metric-chip">
+                <span class="metric-label">Online Players</span>
+                <span class="metric-value" id="metric-players">0</span>
+                <div class="metric-bar"><div class="metric-bar-fill" id="metric-players-bar"></div></div>
+                <span class="metric-sub" id="metric-players-sub">Whitelist: 0 · Ops: 0</span>
+              </div>
             </div>
 
-            <div class="card">
-              <div class="card-header">
-                <h3>Whitelist</h3>
-                <span class="badge" id="whitelist-count-badge">0</span>
+            <div class="overview-details-grid">
+              <div class="card">
+                <div class="card-header">
+                  <h3>Instance Summary</h3>
+                  <button
+                    type="button"
+                    class="btn btn-secondary btn-sm"
+                    id="btn-overview-copy-address"
+                    title="Copy server address"
+                  >
+                    <span id="btn-overview-copy-address-label">Copy Address</span>
+                  </button>
+                </div>
+                <dl class="info-dl">
+                  <dt>Server Address</dt>
+                  <dd><code id="overview-server-address">--</code></dd>
+                  <dt>Status</dt>
+                  <dd id="overview-status-text">OFFLINE</dd>
+                  <dt>Fabric / MC</dt>
+                  <dd id="overview-fabric-text">--</dd>
+                  <dt>Java Runtime</dt>
+                  <dd id="overview-java-text">--</dd>
+                  <dt>Data Directory</dt>
+                  <dd><code id="overview-data-dir">--</code></dd>
+                  <dt>Auto-Restart</dt>
+                  <dd id="overview-autorestart-text">Disabled</dd>
+                </dl>
               </div>
-              <form class="inline-form" id="whitelist-add-form">
+
+              <div class="card overview-world-card">
+                <details id="world-controls-drawer" class="world-controls-drawer">
+                  <summary class="world-controls-summary">
+                    <span>World Controls</span>
+                    <span class="muted-text">Time, weather &amp; common rules</span>
+                  </summary>
+                  <div class="world-controls-body">
+                    <p class="muted-text" id="world-controls-hint">
+                      Sends quick commands via the existing console channel. Available while the server is <strong>ONLINE</strong>.
+                    </p>
+
+                    <div class="world-control-group">
+                      <span class="world-control-label">Time</span>
+                      <div class="world-control-buttons">
+                        <button type="button" class="btn btn-secondary btn-sm" data-world-cmd="time set day" data-world-label="Set time to Day">Day</button>
+                        <button type="button" class="btn btn-secondary btn-sm" data-world-cmd="time set noon" data-world-label="Set time to Noon">Noon</button>
+                        <button type="button" class="btn btn-secondary btn-sm" data-world-cmd="time set 12000" data-world-label="Set time to Sunset">Sunset</button>
+                        <button type="button" class="btn btn-secondary btn-sm" data-world-cmd="time set night" data-world-label="Set time to Night">Night</button>
+                      </div>
+                    </div>
+
+                    <div class="world-control-group">
+                      <span class="world-control-label">Weather</span>
+                      <div class="world-control-buttons">
+                        <button type="button" class="btn btn-secondary btn-sm" data-world-cmd="weather clear" data-world-label="Set weather to Clear">Clear</button>
+                        <button type="button" class="btn btn-secondary btn-sm" data-world-cmd="weather rain" data-world-label="Set weather to Rain">Rain</button>
+                        <button type="button" class="btn btn-secondary btn-sm" data-world-cmd="weather thunder" data-world-label="Set weather to Thunder">Thunder</button>
+                      </div>
+                    </div>
+
+                    <div class="world-control-group">
+                      <span class="world-control-label">World &amp; Gamerules</span>
+                      <div class="world-control-buttons">
+                        <button type="button" class="btn btn-secondary btn-sm" data-world-cmd="save-all" data-world-label="Save World (save-all)">Save World</button>
+                        <button type="button" class="btn btn-secondary btn-sm" data-world-cmd="gamerule keepInventory true" data-world-label="keepInventory = true">Keep Inventory On</button>
+                        <button type="button" class="btn btn-secondary btn-sm" data-world-cmd="gamerule keepInventory false" data-world-label="keepInventory = false">Keep Inventory Off</button>
+                        <button type="button" class="btn btn-secondary btn-sm" data-world-cmd="gamerule doDaylightCycle true" data-world-label="doDaylightCycle = true">Daylight Cycle On</button>
+                        <button type="button" class="btn btn-secondary btn-sm" data-world-cmd="gamerule doDaylightCycle false" data-world-label="doDaylightCycle = false">Daylight Cycle Off</button>
+                        <button type="button" class="btn btn-secondary btn-sm" data-world-cmd="gamerule doWeatherCycle true" data-world-label="doWeatherCycle = true">Weather Cycle On</button>
+                        <button type="button" class="btn btn-secondary btn-sm" data-world-cmd="gamerule doWeatherCycle false" data-world-label="doWeatherCycle = false">Weather Cycle Off</button>
+                      </div>
+                    </div>
+                  </div>
+                </details>
+              </div>
+            </div>
+          </section>
+
+          <!-- TAB 1: CONSOLE -->
+          <section class="tab-panel" id="panel-console">
+            <div class="console-toolbar">
+              <div class="console-toolbar-left">
                 <input
                   type="text"
-                  id="whitelist-add-input"
+                  id="console-filter"
                   class="input input-sm"
-                  placeholder="Player name"
-                  maxlength="16"
+                  placeholder="Filter logs or /regex/..."
+                  title="Plain text search or wrap in /pattern/flags for regex"
                 />
-                <button type="submit" class="btn btn-primary btn-sm">Add</button>
-              </form>
-              <div id="whitelist-list" class="list-container"></div>
-            </div>
-
-            <div class="card">
-              <div class="card-header">
-                <h3>Operators</h3>
-                <span class="badge" id="ops-count-badge">0</span>
-              </div>
-              <form class="inline-form" id="op-add-form">
-                <input
-                  type="text"
-                  id="op-add-input"
-                  class="input input-sm"
-                  placeholder="Player name"
-                  maxlength="16"
-                />
-                <button type="submit" class="btn btn-secondary btn-sm">Grant OP</button>
-              </form>
-              <div id="ops-list" class="list-container"></div>
-            </div>
-          </div>
-        </section>
-
-        <!-- TAB 3: MODS & SERVER.PROPERTIES -->
-        <section class="tab-panel" id="panel-mods-props">
-          <div class="subtabs-bar">
-            <div class="subtabs">
-              <button class="subtab-btn active" data-subtab="mods">Mods Manager (.jar)</button>
-              <button class="subtab-btn" data-subtab="properties">server.properties</button>
-            </div>
-            <button class="btn btn-ghost btn-sm" id="btn-reload-mods-props">Reload</button>
-          </div>
-
-          <!-- Subtab: Mods -->
-          <div class="subpanel active" id="subpanel-mods">
-            <div class="mods-toolbar">
-              <input
-                type="text"
-                id="mods-filter"
-                class="input input-sm"
-                placeholder="Search mod..."
-              />
-            </div>
-            <div class="table-wrap">
-              <table class="data-table">
-                <thead>
-                  <tr>
-                    <th>Mod</th>
-                    <th class="text-right">Action</th>
-                  </tr>
-                </thead>
-                <tbody id="mods-table-body"></tbody>
-              </table>
-            </div>
-          </div>
-
-          <!-- Subtab: server.properties -->
-          <div class="subpanel" id="subpanel-properties">
-            <div class="props-toolbar">
-              <input
-                type="text"
-                id="props-filter"
-                class="input input-sm"
-                placeholder="Filter property (e.g. difficulty, motd, max-players)..."
-              />
-              <div class="props-actions">
-                <span class="muted-text" id="props-dirty-hint"></span>
-                <button class="btn btn-primary btn-sm" id="btn-save-properties">Save server.properties</button>
-              </div>
-            </div>
-            <div class="table-wrap">
-              <table class="data-table">
-                <thead>
-                  <tr>
-                    <th style="width: 38%">Key</th>
-                    <th>Value</th>
-                  </tr>
-                </thead>
-                <tbody id="props-table-body"></tbody>
-              </table>
-            </div>
-          </div>
-        </section>
-
-        <!-- TAB 4: FABRIC VERSIONS -->
-        <section class="tab-panel" id="panel-fabric">
-          <div class="panel-header">
-            <div>
-              <h2>Fabric Updater</h2>
-              <p class="muted-text">Downloads the official standalone JAR from <code>meta.fabricmc.net</code></p>
-            </div>
-            <button class="btn btn-secondary btn-sm" id="btn-fabric-refresh">Refresh list</button>
-          </div>
-
-          <div class="fabric-grid">
-            <div class="card">
-              <div class="card-header">
-                <h3>Current Server Installation</h3>
-              </div>
-              <dl class="info-dl">
-                <dt>JAR File</dt>
-                <dd><code id="fabric-cur-jar">--</code></dd>
-                <dt>Minecraft</dt>
-                <dd id="fabric-cur-mc">--</dd>
-                <dt>Fabric Loader</dt>
-                <dd id="fabric-cur-loader">--</dd>
-                <dt>Launcher / Installer</dt>
-                <dd id="fabric-cur-launcher">--</dd>
-                <dt>Automatic Java Runtime</dt>
-                <dd><span class="badge badge-accent" id="fabric-cur-java">--</span></dd>
-              </dl>
-            </div>
-
-            <div class="card">
-              <div class="card-header">
-                <h3>Update Fabric Version</h3>
-              </div>
-
-              <div class="alert-box hidden" id="fabric-running-warning">
-                You must stop the server (<strong>OFFLINE</strong>) before updating Fabric.
-              </div>
-
-              <div class="form-stack">
+                <span class="console-filter-error hidden" id="console-filter-error">Invalid regex</span>
+                <div class="console-level-group" role="group" aria-label="Filter log levels">
+                  <button type="button" class="console-level-btn active" data-log-level="INFO">INFO</button>
+                  <button type="button" class="console-level-btn active" data-log-level="WARN">WARN</button>
+                  <button type="button" class="console-level-btn active" data-log-level="ERROR">ERROR</button>
+                </div>
+                <label class="checkbox-label" title="Hides repetitive server noise without removing lines from the buffer">
+                  <input type="checkbox" id="console-hide-noise" />
+                  Hide Console Noise
+                </label>
                 <label class="checkbox-label">
-                  <input type="checkbox" id="fabric-only-stable" checked />
-                  Show only stable Minecraft versions
+                  <input type="checkbox" id="console-autoscroll" checked />
+                  Autoscroll
                 </label>
-
-                <div class="form-group">
-                  <label for="fabric-mc-select">Minecraft Version</label>
-                  <select id="fabric-mc-select" class="input"></select>
-                </div>
-
-                <div class="form-group">
-                  <label for="fabric-loader-select">Fabric Loader Version</label>
-                  <select id="fabric-loader-select" class="input"></select>
-                </div>
-
-                <div class="form-group">
-                  <label for="fabric-installer-select">Fabric Installer Version</label>
-                  <select id="fabric-installer-select" class="input"></select>
-                </div>
-
-                <div class="java-preview" id="fabric-java-preview">
-                  Automatically selected Java runtime: <strong>--</strong>
-                </div>
-
-                <button class="btn btn-primary" id="btn-fabric-update">
-                  Install / Update Fabric
-                </button>
               </div>
-            </div>
-          </div>
-        </section>
-
-        <!-- TAB 5: BACKUP & AUTO-RESTART -->
-        <section class="tab-panel" id="panel-auto-restart">
-          <div class="panel-header">
-            <div>
-              <h2>Backup &amp; Auto-Restart</h2>
-              <p class="muted-text">Manage server backups, retention limits, and scheduled automatic restarts</p>
-            </div>
-            <span class="badge" id="auto-restart-panel-status">Disabled</span>
-          </div>
-
-          <div class="alert-box hidden" id="auto-restart-disconnected">
-            Connect to a server first to manage backups and Scheduled Auto-Restart.
-          </div>
-
-          <div class="backup-autorestart-grid">
-            <!-- Column 1: Auto-Restart (Analog Clock + Options) -->
-            <div class="card auto-restart-panel-card">
-              <div class="card-header">
-                <h3>Auto-Restart</h3>
-                <div class="auto-restart-header-right">
-                  <span class="badge badge-accent" id="auto-restart-hours-badge">6h</span>
-                  <label class="checkbox-label auto-restart-toggle">
-                    <input type="checkbox" id="auto-restart-enabled" />
-                    Enabled
-                  </label>
-                </div>
-              </div>
-
-              <div class="analog-clock-wrap">
-                <div
-                  class="analog-clock"
-                  id="auto-restart-clock"
-                  role="slider"
-                  tabindex="0"
-                  aria-label="Auto-restart interval in hours"
-                  aria-valuemin="1"
-                  aria-valuemax="12"
-                  aria-valuenow="6"
-                >
-                  <div class="clock-dial" id="auto-restart-clock-dial">
-                    <div class="clock-hand" id="auto-restart-clock-hand"></div>
-                    <div class="clock-center-dot"></div>
-                    <button type="button" class="clock-number" data-hour="1">1</button>
-                    <button type="button" class="clock-number" data-hour="2">2</button>
-                    <button type="button" class="clock-number" data-hour="3">3</button>
-                    <button type="button" class="clock-number" data-hour="4">4</button>
-                    <button type="button" class="clock-number" data-hour="5">5</button>
-                    <button type="button" class="clock-number" data-hour="6">6</button>
-                    <button type="button" class="clock-number" data-hour="7">7</button>
-                    <button type="button" class="clock-number" data-hour="8">8</button>
-                    <button type="button" class="clock-number" data-hour="9">9</button>
-                    <button type="button" class="clock-number" data-hour="10">10</button>
-                    <button type="button" class="clock-number" data-hour="11">11</button>
-                    <button type="button" class="clock-number" data-hour="12">12</button>
-                  </div>
-                </div>
-
-                <div class="clock-readout" id="auto-restart-hours-label">Every 6 hours</div>
-                <small class="muted-text clock-hint">
-                  Click a number or drag the clock hand to choose an interval from 1 to 12 hours.
-                </small>
-              </div>
-
-              <div class="form-stack">
-                <label class="checkbox-label auto-restart-backup-check">
-                  <input type="checkbox" id="auto-restart-backup" />
-                  Create backup before each automatic restart
-                </label>
-
-                <div class="auto-restart-info-box">
-                  <p class="muted-text">
-                    Runs only while the server is <strong>ONLINE</strong>. Before restarting, Deneb runs <code>save-all</code> and sends in-game chat warnings at <strong>1 min</strong>, <strong>30s</strong>, <strong>15s</strong>, and <strong>5, 4, 3, 2, 1s</strong>.
-                  </p>
-                  <div class="auto-restart-next-detail" id="auto-restart-next-detail">
-                    Auto-restart is disabled.
-                  </div>
-                </div>
-
-                <div class="auto-restart-save-row">
-                  <span class="muted-text" id="auto-restart-dirty-hint"></span>
-                  <button type="button" class="btn btn-primary" id="btn-save-auto-restart">
-                    Save
-                  </button>
-                </div>
+              <div class="console-toolbar-right">
+                <span class="muted-text" id="console-line-count">0 lines</span>
+                <button class="btn btn-ghost btn-sm" id="btn-console-clear">Clear view</button>
               </div>
             </div>
 
-            <!-- Column 2: Backups (Actions + Max Backups) -->
-            <div class="card backups-panel-card">
-              <div class="card-header">
-                <h3>Backups</h3>
-                <span class="backups-usage-badge" id="backups-panel-usage-badge">0 of 2 backups used</span>
+            <div class="console-output" id="console-output"></div>
+
+            <form class="console-announce-bar" id="console-announce-form">
+              <select id="announce-mode" class="input input-sm" aria-label="Announcement mode">
+                <option value="plain">Plain (say)</option>
+                <option value="styled">Styled (tellraw)</option>
+              </select>
+              <select id="announce-color" class="input input-sm hidden" aria-label="Announcement prefix color">
+                <option value="gold">Gold</option>
+                <option value="aqua">Aqua</option>
+                <option value="green">Green</option>
+                <option value="yellow">Yellow</option>
+                <option value="red">Red</option>
+                <option value="white">White</option>
+              </select>
+              <input
+                type="text"
+                id="announce-input"
+                class="input input-sm"
+                placeholder="Quick in-game announcement..."
+                autocomplete="off"
+              />
+              <button type="submit" class="btn btn-secondary btn-sm" id="btn-announce">Announce</button>
+            </form>
+
+            <form class="console-input-bar" id="console-form">
+              <span class="console-prompt">&gt;</span>
+              <input
+                type="text"
+                id="console-input"
+                class="console-input"
+                placeholder="Enter a command..."
+                autocomplete="off"
+                spellcheck="false"
+              />
+              <button type="submit" class="btn btn-primary btn-sm">Send</button>
+            </form>
+          </section>
+
+          <!-- TAB 2: PLAYERS -->
+          <section class="tab-panel" id="panel-players">
+            <div class="panel-header">
+              <div>
+                <h2>Player Management</h2>
+                <p class="muted-text">Live online players, operators, and whitelist</p>
+              </div>
+              <button class="btn btn-secondary btn-sm" id="btn-players-refresh">Refresh (list)</button>
+            </div>
+
+            <div class="players-grid">
+              <div class="card">
+                <div class="card-header">
+                  <h3>Online Players</h3>
+                  <span class="badge" id="online-count-badge">0 online</span>
+                </div>
+                <input
+                  type="text"
+                  id="online-players-filter"
+                  class="input input-sm players-search-input"
+                  placeholder="Search online players"
+                />
+                <div id="online-players-list" class="list-container"></div>
               </div>
 
-              <div class="backup-actions-block">
-                <div class="backup-section-title">Backup Actions</div>
-                <p class="muted-text">
-                  Backups are archived as <code>.tar.gz</code> while the server is completely stopped (<code>OFFLINE</code>).
-                </p>
-                <div class="backup-actions-grid">
-                  <button class="btn btn-danger-outline" id="btn-stop-backup">
-                    <span class="ui-icon" data-icon="stop-backup" aria-hidden="true"></span>
-                    Stop - Backup
-                  </button>
-                  <button class="btn btn-primary-outline" id="btn-restart-backup">
-                    <span class="ui-icon" data-icon="restart-backup" aria-hidden="true"></span>
-                    Restart - Backup
-                  </button>
-                  <button class="btn btn-info-outline" id="btn-restore-backup">
-                    <span class="ui-icon" data-icon="restore-backup" aria-hidden="true"></span>
-                    Restore Backup
-                  </button>
+              <div class="card">
+                <div class="card-header">
+                  <h3>Whitelist</h3>
+                  <span class="badge" id="whitelist-count-badge">0</span>
                 </div>
-                <div class="alert-box hidden" id="backups-panel-lock-hint">
-                  Restore is locked until the server is started again.
-                </div>
-              </div>
-
-              <form id="backup-retention-form" class="form-stack backup-retention-block">
-                <div class="backup-section-title">Retention Limit</div>
-                <div class="form-group">
-                  <label for="backup-max-backups">Max backups</label>
+                <form class="inline-form" id="whitelist-add-form">
                   <input
-                    type="number"
-                    id="backup-max-backups"
-                    class="input"
-                    min="1"
-                    max="50"
-                    step="1"
-                    value="2"
-                    required
+                    type="text"
+                    id="whitelist-add-input"
+                    class="input input-sm"
+                    placeholder="Player name"
+                    maxlength="16"
                   />
-                  <small class="muted-text">
-                    Maximum number of <code>.tar.gz</code> backups kept in <code>backups_dir</code> (min 1, max 50). Lowering this value immediately deletes the oldest surplus backups.
+                  <button type="submit" class="btn btn-primary btn-sm">Add</button>
+                </form>
+                <div id="whitelist-list" class="list-container"></div>
+              </div>
+
+              <div class="card">
+                <div class="card-header">
+                  <h3>Operators</h3>
+                  <span class="badge" id="ops-count-badge">0</span>
+                </div>
+                <form class="inline-form" id="op-add-form">
+                  <input
+                    type="text"
+                    id="op-add-input"
+                    class="input input-sm"
+                    placeholder="Player name"
+                    maxlength="16"
+                  />
+                  <button type="submit" class="btn btn-secondary btn-sm">Grant OP</button>
+                </form>
+                <div id="ops-list" class="list-container"></div>
+              </div>
+            </div>
+          </section>
+
+          <!-- TAB 3: MODS & SERVER.PROPERTIES -->
+          <section class="tab-panel" id="panel-mods-props">
+            <div class="subtabs-bar">
+              <div class="subtabs">
+                <button class="subtab-btn active" data-subtab="mods">Mods Manager (.jar)</button>
+                <button class="subtab-btn" data-subtab="properties">server.properties</button>
+              </div>
+              <button class="btn btn-ghost btn-sm" id="btn-reload-mods-props">Reload</button>
+            </div>
+
+            <!-- Subtab: Mods -->
+            <div class="subpanel active" id="subpanel-mods">
+              <div class="mods-toolbar">
+                <input
+                  type="text"
+                  id="mods-filter"
+                  class="input input-sm"
+                  placeholder="Search mod..."
+                />
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Mod</th>
+                      <th class="text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody id="mods-table-body"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <!-- Subtab: server.properties -->
+            <div class="subpanel" id="subpanel-properties">
+              <div class="props-toolbar">
+                <input
+                  type="text"
+                  id="props-filter"
+                  class="input input-sm"
+                  placeholder="Filter property (e.g. difficulty, motd, max-players)..."
+                />
+                <div class="props-actions">
+                  <span class="muted-text" id="props-dirty-hint"></span>
+                  <button class="btn btn-primary btn-sm" id="btn-save-properties">Save server.properties</button>
+                </div>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th style="width: 38%">Key</th>
+                      <th>Value</th>
+                    </tr>
+                  </thead>
+                  <tbody id="props-table-body"></tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+
+          <!-- TAB 4: FABRIC VERSIONS -->
+          <section class="tab-panel" id="panel-fabric">
+            <div class="panel-header">
+              <div>
+                <h2>Fabric Updater</h2>
+                <p class="muted-text">Downloads the official standalone JAR from <code>meta.fabricmc.net</code></p>
+              </div>
+              <button class="btn btn-secondary btn-sm" id="btn-fabric-refresh">Refresh list</button>
+            </div>
+
+            <div class="fabric-grid">
+              <div class="card">
+                <div class="card-header">
+                  <h3>Current Server Installation</h3>
+                </div>
+                <dl class="info-dl">
+                  <dt>JAR File</dt>
+                  <dd><code id="fabric-cur-jar">--</code></dd>
+                  <dt>Minecraft</dt>
+                  <dd id="fabric-cur-mc">--</dd>
+                  <dt>Fabric Loader</dt>
+                  <dd id="fabric-cur-loader">--</dd>
+                  <dt>Launcher / Installer</dt>
+                  <dd id="fabric-cur-launcher">--</dd>
+                  <dt>Automatic Java Runtime</dt>
+                  <dd><span class="badge" id="fabric-cur-java">--</span></dd>
+                </dl>
+              </div>
+
+              <div class="card">
+                <div class="card-header">
+                  <h3>Update Fabric Version</h3>
+                </div>
+
+                <div class="alert-box hidden" id="fabric-running-warning">
+                  You must stop the server (<strong>OFFLINE</strong>) before updating Fabric.
+                </div>
+
+                <div class="form-stack">
+                  <label class="checkbox-label">
+                    <input type="checkbox" id="fabric-only-stable" checked />
+                    Show only stable Minecraft versions
+                  </label>
+
+                  <div class="form-group">
+                    <label for="fabric-mc-select">Minecraft Version</label>
+                    <select id="fabric-mc-select" class="input"></select>
+                  </div>
+
+                  <div class="form-group">
+                    <label for="fabric-loader-select">Fabric Loader Version</label>
+                    <select id="fabric-loader-select" class="input"></select>
+                  </div>
+
+                  <div class="form-group">
+                    <label for="fabric-installer-select">Fabric Installer Version</label>
+                    <select id="fabric-installer-select" class="input"></select>
+                  </div>
+
+                  <div class="java-preview" id="fabric-java-preview">
+                    Automatically selected Java runtime: <strong>--</strong>
+                  </div>
+
+                  <button class="btn btn-primary" id="btn-fabric-update">
+                    Install / Update Fabric
+                  </button>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- TAB 5: BACKUP & AUTO-RESTART -->
+          <section class="tab-panel" id="panel-auto-restart">
+            <div class="panel-header">
+              <div>
+                <h2>Backup &amp; Auto-Restart</h2>
+                <p class="muted-text">Manage server backups, retention limits, and scheduled automatic restarts</p>
+              </div>
+              <span class="badge" id="auto-restart-panel-status">Disabled</span>
+            </div>
+
+            <div class="alert-box hidden" id="auto-restart-disconnected">
+              Connect to a server first to manage backups and Scheduled Auto-Restart.
+            </div>
+
+            <div class="backup-autorestart-grid">
+              <!-- Column 1: Auto-Restart (Analog Clock + Options) -->
+              <div class="card auto-restart-panel-card">
+                <div class="card-header">
+                  <h3>Auto-Restart</h3>
+                  <div class="auto-restart-header-right">
+                    <span class="badge badge-accent" id="auto-restart-hours-badge">6h</span>
+                    <label class="checkbox-label auto-restart-toggle">
+                      <input type="checkbox" id="auto-restart-enabled" />
+                      Enabled
+                    </label>
+                  </div>
+                </div>
+
+                <div class="analog-clock-wrap">
+                  <div
+                    class="analog-clock"
+                    id="auto-restart-clock"
+                    role="slider"
+                    tabindex="0"
+                    aria-label="Auto-restart interval in hours"
+                    aria-valuemin="1"
+                    aria-valuemax="12"
+                    aria-valuenow="6"
+                  >
+                    <div class="clock-dial" id="auto-restart-clock-dial">
+                      <div class="clock-hand" id="auto-restart-clock-hand"></div>
+                      <div class="clock-center-dot"></div>
+                      <button type="button" class="clock-number" data-hour="1">1</button>
+                      <button type="button" class="clock-number" data-hour="2">2</button>
+                      <button type="button" class="clock-number" data-hour="3">3</button>
+                      <button type="button" class="clock-number" data-hour="4">4</button>
+                      <button type="button" class="clock-number" data-hour="5">5</button>
+                      <button type="button" class="clock-number" data-hour="6">6</button>
+                      <button type="button" class="clock-number" data-hour="7">7</button>
+                      <button type="button" class="clock-number" data-hour="8">8</button>
+                      <button type="button" class="clock-number" data-hour="9">9</button>
+                      <button type="button" class="clock-number" data-hour="10">10</button>
+                      <button type="button" class="clock-number" data-hour="11">11</button>
+                      <button type="button" class="clock-number" data-hour="12">12</button>
+                    </div>
+                  </div>
+
+                  <div class="clock-readout" id="auto-restart-hours-label">Every 6 hours</div>
+                  <small class="muted-text clock-hint">
+                    Click a number or drag the clock hand to choose an interval from 1 to 12 hours.
                   </small>
                 </div>
-                <div class="backup-retention-save-row">
-                  <span class="muted-text" id="backup-retention-dirty-hint"></span>
-                  <button type="submit" class="btn btn-primary" id="btn-save-max-backups">
-                    Save
-                  </button>
-                </div>
-              </form>
 
-              <div class="backup-existing-block">
-                <div class="backup-section-title">Existing Backups</div>
-                <div class="backups-readonly-list" id="backups-panel-list" aria-live="polite">
-                  <div class="empty-state">Connect to server to view backups.</div>
+                <div class="form-stack">
+                  <label class="checkbox-label auto-restart-backup-check">
+                    <input type="checkbox" id="auto-restart-backup" />
+                    Create backup before each automatic restart
+                  </label>
+
+                  <div class="auto-restart-info-box">
+                    <p class="muted-text">
+                      Runs only while the server is <strong>ONLINE</strong>. Before restarting, Deneb runs <code>save-all</code> and sends in-game chat warnings at <strong>1 min</strong>, <strong>30s</strong>, <strong>15s</strong>, and <strong>5, 4, 3, 2, 1s</strong>.
+                    </p>
+                    <div class="auto-restart-next-detail" id="auto-restart-next-detail">
+                      Auto-restart is disabled.
+                    </div>
+                  </div>
+
+                  <div class="auto-restart-save-row">
+                    <span class="muted-text" id="auto-restart-dirty-hint"></span>
+                    <button type="button" class="btn btn-primary" id="btn-save-auto-restart">
+                      Save
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Column 2: Backups (Actions + Max Backups) -->
+              <div class="card backups-panel-card">
+                <div class="card-header">
+                  <h3>Backups</h3>
+                  <span class="backups-usage-badge" id="backups-panel-usage-badge">0 of 2 backups used</span>
+                </div>
+
+                <div class="backup-actions-block">
+                  <div class="backup-section-title">Backup Actions</div>
+                  <p class="muted-text">
+                    Backups are archived as <code>.tar.gz</code> while the server is completely stopped (<code>OFFLINE</code>).
+                  </p>
+                  <div class="backup-actions-grid">
+                    <button class="btn btn-secondary" id="btn-stop-backup">
+                      <span class="ui-icon" data-icon="stop-backup" aria-hidden="true"></span>
+                      Stop - Backup
+                    </button>
+                    <button class="btn btn-secondary" id="btn-restart-backup">
+                      <span class="ui-icon" data-icon="restart-backup" aria-hidden="true"></span>
+                      Restart - Backup
+                    </button>
+                    <button class="btn btn-secondary" id="btn-restore-backup">
+                      <span class="ui-icon" data-icon="restore-backup" aria-hidden="true"></span>
+                      Restore Backup
+                    </button>
+                  </div>
+                  <div class="alert-box hidden" id="backups-panel-lock-hint">
+                    Restore is locked until the server is started again.
+                  </div>
+                </div>
+
+                <form id="backup-retention-form" class="form-stack backup-retention-block">
+                  <div class="backup-section-title">Retention Limit</div>
+                  <div class="form-group">
+                    <label for="backup-max-backups">Max backups</label>
+                    <input
+                      type="number"
+                      id="backup-max-backups"
+                      class="input"
+                      min="1"
+                      max="50"
+                      step="1"
+                      value="2"
+                      required
+                    />
+                    <small class="muted-text">
+                      Maximum number of <code>.tar.gz</code> backups kept in <code>backups_dir</code> (min 1, max 50). Lowering this value immediately deletes the oldest surplus backups.
+                    </small>
+                  </div>
+                  <div class="backup-retention-save-row">
+                    <span class="muted-text" id="backup-retention-dirty-hint"></span>
+                    <button type="submit" class="btn btn-primary" id="btn-save-max-backups">
+                      Save
+                    </button>
+                  </div>
+                </form>
+
+                <div class="backup-existing-block">
+                  <div class="backup-section-title">Existing Backups</div>
+                  <div class="backups-readonly-list" id="backups-panel-list" aria-live="polite">
+                    <div class="empty-state">Connect to server to view backups.</div>
+                  </div>
                 </div>
               </div>
             </div>
-          </div>
-        </section>
-      </main>
+          </section>
+
+          <!-- TAB 6: HISTORY (CLIENT-SIDE ACTIVITY LOG) -->
+          <section class="tab-panel" id="panel-history">
+            <div class="panel-header">
+              <div>
+                <h2>Activity History</h2>
+                <p class="muted-text">
+                  Client-side session &amp; action log persisted locally in Deneb (no daemon audit endpoint is exposed).
+                </p>
+              </div>
+              <div class="history-header-actions">
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-history-export-json">Export JSON</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-history-export-csv">Export CSV</button>
+                <button type="button" class="btn btn-ghost btn-sm" id="btn-history-clear">Clear</button>
+              </div>
+            </div>
+
+            <div class="history-toolbar">
+              <div class="history-toolbar-left">
+                <input
+                  type="text"
+                  id="history-filter"
+                  class="input input-sm"
+                  placeholder="Filter actions or details..."
+                />
+                <select id="history-category-filter" class="input input-sm" aria-label="Filter by event category">
+                  <option value="all">All events</option>
+                  <option value="power">Power</option>
+                  <option value="maintenance">Maintenance (FTP)</option>
+                  <option value="backup">Backups</option>
+                  <option value="instance">Instances &amp; Profiles</option>
+                  <option value="config">Config &amp; Mods</option>
+                  <option value="players">Players</option>
+                  <option value="fabric">Fabric</option>
+                  <option value="console">Announcements &amp; World</option>
+                </select>
+              </div>
+              <span class="muted-text" id="history-count">0 events</span>
+            </div>
+
+            <div class="table-wrap history-table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th style="width: 155px">Timestamp</th>
+                    <th style="width: 118px">Category</th>
+                    <th style="width: 210px">Action</th>
+                    <th>Details</th>
+                  </tr>
+                </thead>
+                <tbody id="history-list"></tbody>
+              </table>
+            </div>
+          </section>
+        </main>
+      </div>
     </div>
 
     <!-- Settings Modal -->
@@ -619,9 +835,29 @@
               placeholder="e.g. Survival Server"
             />
           </div>
-          <div class="instance-info-box">
-            Deneb will automatically provision a completely isolated server instance (<code>~/deneb_N</code>, new daemon port, new authentication token, and user <code>systemd</code> service) on the selected Server PC without running any terminal scripts.
-          </div>
+          <p class="muted-text">
+            Provisions a new isolated instance (<code>~/deneb_N</code>, next free port, new token, and user <code>systemd</code> service) with safe defaults.
+          </p>
+          <details class="advanced-details">
+            <summary>Advanced options &amp; automatic defaults</summary>
+            <div class="advanced-details-body">
+              <div class="form-group">
+                <label for="new-inst-ftp-user">Profile FTP Username (optional override)</label>
+                <input
+                  type="text"
+                  id="new-inst-ftp-user"
+                  class="input input-sm"
+                  placeholder="Uses target Server PC FTP username"
+                />
+              </div>
+              <div class="advanced-defaults-list">
+                <div>Directories: <code>~/deneb_N/server</code> &amp; <code>~/deneb_N/backups</code></div>
+                <div>Port: next free port starting at <code>8766</code> (<code>8765 + N - 1</code>)</div>
+                <div>Memory / Retention: <code>auto</code> (~70% RAM) · <code>max_backups = 2</code></div>
+                <div>Service: <code>deneb-daemon-N.service</code> (user <code>systemd</code>)</div>
+              </div>
+            </div>
+          </details>
           <div class="probe-result hidden" id="new-instance-status"></div>
           <div class="modal-actions">
             <button type="button" class="btn btn-ghost" id="btn-cancel-new-instance">Cancel</button>
@@ -676,7 +912,7 @@
               <button type="button" class="btn btn-secondary" id="btn-test-connection">
                 Test Connection
               </button>
-              <button type="button" class="btn btn-danger hidden" id="btn-delete-profile">
+              <button type="button" class="btn btn-ghost btn-power-stop hidden" id="btn-delete-profile">
                 Delete Profile
               </button>
             </div>

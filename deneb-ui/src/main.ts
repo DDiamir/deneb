@@ -18,6 +18,9 @@ import type {
   EndpointProbeResult,
   FabricVersionsResponse,
   FtpInfo,
+  HistoryCategory,
+  HistoryEntry,
+  HistoryOutcome,
   InstalledFabricInfo,
   MetricsSnapshot,
   ModItem,
@@ -72,6 +75,12 @@ interface AppState {
   settingsMode: "edit" | "add";
   addServerMode: "instance" | "external";
   creatingInstance: boolean;
+  activeTab: string;
+  consoleLevels: { INFO: boolean; WARN: boolean; ERROR: boolean };
+  consoleHideNoise: boolean;
+  historyEntries: HistoryEntry[];
+  lastObservedStatus: ServerStatus | null;
+  latestMetrics: MetricsSnapshot | null;
 }
 
 const state: AppState = {
@@ -117,9 +126,281 @@ const state: AppState = {
   settingsMode: "edit",
   addServerMode: "instance",
   creatingInstance: false,
+  activeTab: "overview",
+  consoleLevels: { INFO: true, WARN: true, ERROR: true },
+  consoleHideNoise: false,
+  historyEntries: [],
+  lastObservedStatus: null,
+  latestMetrics: null,
 };
 
 const MAX_RENDERED_LINES = 600;
+const HISTORY_STORAGE_KEY = "deneb_ui_history_v1";
+const MAX_HISTORY_PER_SERVER = 500;
+const MAX_HISTORY_TOTAL = 2000;
+
+const CONSOLE_NOISE_PATTERNS: RegExp[] = [
+  /Can't keep up!/i,
+  /moved wrongly!/i,
+  /moved too quickly!/i,
+  /Fetching packet for removed entity/i,
+  /Mismatch in destroy block pos/i,
+  /Ignoring unknown attribute/i,
+  /Keeping entity .* that already exists/i,
+  /lost connection:\s*Disconnected/i,
+  /HandleDisconnection/i,
+];
+
+const HISTORY_CATEGORY_LABELS: Record<HistoryCategory, string> = {
+  power: "Power",
+  maintenance: "Maintenance",
+  backup: "Backup",
+  instance: "Instance",
+  config: "Config / Mods",
+  players: "Players",
+  fabric: "Fabric",
+  console: "World / Chat",
+};
+
+function loadHistoryStore(): HistoryEntry[] {
+  try {
+    const raw = localStorage.getItem(HISTORY_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.slice(-MAX_HISTORY_TOTAL) as HistoryEntry[];
+  } catch {
+    return [];
+  }
+}
+
+function saveHistoryStore(): void {
+  try {
+    localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(state.historyEntries));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function recordHistory(
+  category: HistoryCategory,
+  action: string,
+  detail: string,
+  outcome: HistoryOutcome = "info",
+  serverOverride?: Pick<ServerProfile, "id" | "server_name">,
+): void {
+  const srv = serverOverride ?? getActiveProfile();
+  const entry: HistoryEntry = {
+    id: generateProfileId(),
+    timestamp: new Date().toISOString(),
+    server_id: srv?.id ?? "global",
+    server_name: srv?.server_name ?? "Deneb",
+    category,
+    action,
+    detail,
+    outcome,
+  };
+  state.historyEntries.push(entry);
+
+  // Enforce per-server and global retention caps
+  const serverEntries = state.historyEntries.filter((h) => h.server_id === entry.server_id);
+  if (serverEntries.length > MAX_HISTORY_PER_SERVER) {
+    const dropIds = new Set(
+      serverEntries.slice(0, serverEntries.length - MAX_HISTORY_PER_SERVER).map((h) => h.id),
+    );
+    state.historyEntries = state.historyEntries.filter((h) => !dropIds.has(h.id));
+  }
+  if (state.historyEntries.length > MAX_HISTORY_TOTAL) {
+    state.historyEntries = state.historyEntries.slice(-MAX_HISTORY_TOTAL);
+  }
+
+  saveHistoryStore();
+  if (state.activeTab === "history") {
+    renderHistory();
+  }
+}
+
+function parseMemoryLimitBytes(mem: string, totalRamMb: number): number {
+  const trimmed = (mem || "").trim();
+  const match = trimmed.match(/^(\d+(?:\.\d+)?)\s*([mMgG])$/);
+  if (match) {
+    const val = Number(match[1]);
+    const unit = match[2].toUpperCase();
+    return unit === "G" ? val * 1024 ** 3 : val * 1024 ** 2;
+  }
+  if (totalRamMb > 0) {
+    const seventy = Math.floor(totalRamMb * 0.7);
+    const rounded = seventy >= 2048 ? Math.floor(seventy / 256) * 256 : seventy;
+    return Math.max(2048, rounded) * 1024 ** 2;
+  }
+  return 0;
+}
+
+function getInstanceGameAddress(): string {
+  const profile = getActiveProfile();
+  if (!profile) return "--";
+  const host = state.connection?.host || extractEndpointHost(profile.primary_url);
+  if (!host) return "--";
+  const portEntry = state.properties.find((p) => p.key === "server-port");
+  const port = portEntry?.value.trim() || "25565";
+  return `${host}:${port}`;
+}
+
+function getProfileEndpointLabel(profile: ServerProfile): string {
+  const normalized = normalizeEndpointUrl(profile.primary_url);
+  if (!normalized) return "Unconfigured";
+  try {
+    const parsed = new URL(normalized);
+    return parsed.port ? `${parsed.hostname}:${parsed.port}` : parsed.hostname;
+  } catch {
+    return normalized;
+  }
+}
+
+async function copyServerAddress(btn?: HTMLElement, labelEl?: HTMLElement): Promise<void> {
+  const addr = getInstanceGameAddress();
+  if (!addr || addr === "--") {
+    showToast("No server address available to copy", "warn");
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(addr);
+    if (labelEl) {
+      const original = labelEl.dataset.originalLabel ?? (labelEl.textContent || "Copy Address");
+      labelEl.dataset.originalLabel = original;
+      labelEl.textContent = "Copied";
+      btn?.classList.add("copied");
+      window.setTimeout(() => {
+        labelEl.textContent = original;
+        btn?.classList.remove("copied");
+      }, 1800);
+    }
+    showToast(`Copied server address: ${addr}`, "success");
+  } catch {
+    showToast("Could not access clipboard", "warn");
+  }
+}
+
+function getFilteredHistory(): HistoryEntry[] {
+  const active = getActiveProfile();
+  const filter = (document.getElementById("history-filter") as HTMLInputElement | null)?.value
+    .trim()
+    .toLowerCase() ?? "";
+  const category = (document.getElementById("history-category-filter") as HTMLSelectElement | null)
+    ?.value ?? "all";
+
+  return state.historyEntries
+    .filter((entry) => !active || entry.server_id === active.id)
+    .filter((entry) => category === "all" || entry.category === category)
+    .filter((entry) => {
+      if (!filter) return true;
+      return (
+        entry.action.toLowerCase().includes(filter) ||
+        entry.detail.toLowerCase().includes(filter) ||
+        entry.category.toLowerCase().includes(filter)
+      );
+    })
+    .slice()
+    .reverse();
+}
+
+function renderHistory(): void {
+  const tbody = document.getElementById("history-list");
+  const countEl = document.getElementById("history-count");
+  if (!tbody || !countEl) return;
+
+  const entries = getFilteredHistory();
+  countEl.textContent = `${entries.length} ${entries.length === 1 ? "event" : "events"}`;
+  tbody.innerHTML = "";
+
+  if (entries.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="4" class="empty-state">No recorded client-side events match the current filter.</td></tr>`;
+    return;
+  }
+
+  for (const entry of entries) {
+    const tr = document.createElement("tr");
+    tr.className = `history-outcome-${entry.outcome}`;
+
+    const tdTs = document.createElement("td");
+    tdTs.className = "history-ts";
+    tdTs.textContent = formatBackupTimestamp(entry.timestamp);
+
+    const tdCat = document.createElement("td");
+    const catBadge = document.createElement("span");
+    catBadge.className = "badge";
+    catBadge.textContent = HISTORY_CATEGORY_LABELS[entry.category] ?? entry.category;
+    tdCat.appendChild(catBadge);
+
+    const tdAction = document.createElement("td");
+    tdAction.className = "history-action";
+    tdAction.textContent = entry.action;
+
+    const tdDetail = document.createElement("td");
+    tdDetail.className = "history-detail";
+    tdDetail.textContent = entry.detail;
+
+    tr.append(tdTs, tdCat, tdAction, tdDetail);
+    tbody.appendChild(tr);
+  }
+}
+
+function triggerFileDownload(filename: string, content: string, mimeType: string): void {
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function escapeCsvCell(value: string): string {
+  const safe = value.replace(/"/g, '""');
+  return `"${safe}"`;
+}
+
+function exportHistoryAsJson(): void {
+  const entries = getFilteredHistory();
+  if (entries.length === 0) {
+    showToast("No history events to export", "warn");
+    return;
+  }
+  const activeName = (getActiveProfile()?.server_name || "deneb")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-");
+  triggerFileDownload(
+    `deneb-history-${activeName}.json`,
+    JSON.stringify(entries, null, 2),
+    "application/json",
+  );
+  showToast(`Exported ${entries.length} history events (JSON)`, "success");
+}
+
+function exportHistoryAsCsv(): void {
+  const entries = getFilteredHistory();
+  if (entries.length === 0) {
+    showToast("No history events to export", "warn");
+    return;
+  }
+  const header = "timestamp,server_name,category,outcome,action,detail";
+  const rows = entries.map((e) =>
+    [e.timestamp, e.server_name, e.category, e.outcome, e.action, e.detail]
+      .map(escapeCsvCell)
+      .join(","),
+  );
+  const activeName = (getActiveProfile()?.server_name || "deneb")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-");
+  triggerFileDownload(
+    `deneb-history-${activeName}.csv`,
+    [header, ...rows].join("\n"),
+    "text/csv;charset=utf-8",
+  );
+  showToast(`Exported ${entries.length} history events (CSV)`, "success");
+}
 
 function getActiveProfile(): ServerProfile | null {
   if (state.appSettings.servers.length === 0) return null;
@@ -208,6 +489,7 @@ function predictJavaForMc(mcVersion: string): string {
 }
 
 function switchMainTab(target: string): void {
+  state.activeTab = target;
   document.querySelectorAll(".tab-btn").forEach((b) => {
     b.classList.toggle("active", (b as HTMLElement).dataset.tab === target);
   });
@@ -215,7 +497,9 @@ function switchMainTab(target: string): void {
     p.classList.toggle("active", p.id === `panel-${target}`);
   });
 
-  if (target === "players" && state.client) {
+  if (target === "history") {
+    renderHistory();
+  } else if (target === "players" && state.client) {
     void state.client.getPlayers().then((p) => {
       state.players = p;
       renderPlayers();
@@ -291,29 +575,47 @@ function resolveConfirm(answer: boolean): void {
 // ---------------------------------------------------------------------------
 
 function renderServerSelector(): void {
-  const select = $<HTMLSelectElement>("server-profile-select");
-  select.innerHTML = "";
+  const listEl = $("sidebar-server-list");
+  const countEl = $("sidebar-server-count");
+  listEl.innerHTML = "";
+  countEl.textContent = String(state.appSettings.servers.length);
 
   if (state.appSettings.servers.length === 0) {
-    const opt = document.createElement("option");
-    opt.value = "";
-    opt.textContent = "No servers";
-    select.appendChild(opt);
-    select.disabled = true;
+    listEl.innerHTML = `<div class="sidebar-empty">No servers configured yet.</div>`;
     return;
   }
 
-  select.disabled = false;
-  for (const srv of state.appSettings.servers) {
-    const opt = document.createElement("option");
-    opt.value = srv.id;
-    opt.textContent = srv.server_name;
-    select.appendChild(opt);
-  }
-
   const active = getActiveProfile();
-  if (active) {
-    select.value = active.id;
+  for (const srv of state.appSettings.servers) {
+    const isActive = active?.id === srv.id;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.role = "option";
+    btn.setAttribute("aria-selected", String(isActive));
+    btn.className = `sidebar-server-item${isActive ? " active" : ""}`;
+
+    const nameEl = document.createElement("span");
+    nameEl.className = "sidebar-server-name";
+    nameEl.textContent = srv.server_name;
+
+    const addrEl = document.createElement("span");
+    addrEl.className = "sidebar-server-addr";
+    addrEl.textContent = getProfileEndpointLabel(srv);
+
+    btn.append(nameEl, addrEl);
+    btn.addEventListener("click", async () => {
+      if (srv.id === state.appSettings.active_server_id) return;
+      state.appSettings = await saveSettings({
+        ...state.appSettings,
+        active_server_id: srv.id,
+      });
+      resetServerRuntimeView();
+      renderServerSelector();
+      renderStatusAndControls();
+      await connectToDaemon();
+    });
+
+    listEl.appendChild(btn);
   }
 }
 
@@ -426,6 +728,7 @@ function renderStatusAndControls(): void {
   const btnRestartBackup = $<HTMLButtonElement>("btn-restart-backup");
   const btnRestoreBackup = $<HTMLButtonElement>("btn-restore-backup");
   const btnMaintEnable = $<HTMLButtonElement>("btn-maintenance-enable");
+  const btnMaintEnableLabel = $("btn-maintenance-enable-label");
   const btnMaintDisable = $<HTMLButtonElement>("btn-maintenance-disable");
   const ftpHint = $("ftp-unavailable-hint");
 
@@ -456,14 +759,44 @@ function renderStatusAndControls(): void {
   }
 
   const ftpBlocked = connected && !state.ftpAvailable;
-  btnMaintEnable.disabled =
-    !connected || state.busyAction || st === "MAINTENANCE_FTP" || ftpBlocked;
-  btnMaintEnable.title = ftpBlocked
-    ? "Maintenance Mode disabled: vsftpd and sudoers are not configured on the server."
-    : "Stops this Minecraft instance cleanly and starts vsftpd for FileZilla";
-  ftpHint.classList.toggle("hidden", !ftpBlocked);
+  if (st === "MAINTENANCE_FTP") {
+    btnMaintEnable.className = "btn btn-warning";
+    btnMaintEnableLabel.textContent = "Close Maintenance Mode (FTP)";
+    btnMaintEnable.disabled = !connected || state.busyAction;
+    btnMaintEnable.title = "Stops vsftpd and leaves the server OFFLINE until you click Start";
+    ftpHint.classList.add("hidden");
+  } else {
+    btnMaintEnable.className = "btn btn-secondary";
+    btnMaintEnableLabel.textContent = "Maintenance Mode (FTP)";
+    btnMaintEnable.disabled = !connected || state.busyAction || ftpBlocked;
+    btnMaintEnable.title = ftpBlocked
+      ? "Maintenance Mode disabled: vsftpd and sudoers are not configured on the server."
+      : "Stops this Minecraft instance cleanly and starts vsftpd for FileZilla";
+    ftpHint.classList.toggle("hidden", !ftpBlocked);
+  }
 
   btnMaintDisable.disabled = !connected || state.busyAction || st !== "MAINTENANCE_FTP";
+
+  // Header & Overview identity / address / summary
+  $("active-server-title").textContent = profile ? serverLabel : "No Server Selected";
+  const gameAddr = getInstanceGameAddress();
+  $("header-server-address").textContent = gameAddr;
+  $("overview-server-address").textContent = gameAddr;
+  $("overview-status-text").textContent = st === "MAINTENANCE_FTP" ? "MAINTENANCE FTP" : st;
+  $("overview-data-dir").textContent = state.dataDir || "--";
+  $("overview-autorestart-text").textContent = state.autoRestartEnabled
+    ? `Active (every ${minutesToClockHours(state.autoRestartIntervalMinutes)}h${state.autoRestartBackup ? " · backup" : ""})`
+    : "Disabled";
+
+  // Announcement & World Controls availability (only ONLINE)
+  const canSendLive = connected && !state.busyAction && st === "ONLINE";
+  $<HTMLInputElement>("announce-input").disabled = !canSendLive;
+  $<HTMLSelectElement>("announce-mode").disabled = !canSendLive;
+  $<HTMLSelectElement>("announce-color").disabled = !canSendLive;
+  $<HTMLButtonElement>("btn-announce").disabled = !canSendLive;
+  document.querySelectorAll<HTMLButtonElement>("[data-world-cmd]").forEach((btn) => {
+    btn.disabled = !canSendLive;
+  });
 
   // Clean Server Banner (no Fabric JAR present)
   const cleanBanner = $("clean-server-banner");
@@ -492,14 +825,33 @@ function renderStatusAndControls(): void {
   const info = state.installedFabric;
   if (info) {
     const mc = info.mc_version ? `MC ${info.mc_version}` : "No JAR";
-    $("fabric-meta-pill").textContent = `${serverLabel} · ${mc} · ${info.selected_java_label} · ${state.memory}`;
+    $("fabric-meta-pill").textContent = `${mc} · ${info.selected_java_label} · ${state.memory}`;
+    $("overview-fabric-text").textContent = info.mc_version
+      ? `MC ${info.mc_version}${info.loader_version ? ` · Loader ${info.loader_version}` : ""}`
+      : "No Fabric JAR installed";
+    $("overview-java-text").textContent = info.selected_java_label;
     $("fabric-cur-jar").textContent = info.jar_name ?? "Not detected";
     $("fabric-cur-mc").textContent = info.mc_version ?? "--";
     $("fabric-cur-loader").textContent = info.loader_version ?? "--";
     $("fabric-cur-launcher").textContent = info.launcher_version ?? "--";
     $("fabric-cur-java").textContent = `${info.selected_java_label} (${info.selected_java_bin})`;
   } else {
-    $("fabric-meta-pill").textContent = `${serverLabel} · Fabric`;
+    $("fabric-meta-pill").textContent = "Minecraft Server · Fabric";
+    $("overview-fabric-text").textContent = "--";
+    $("overview-java-text").textContent = "--";
+  }
+
+  // Update overview player summary
+  const maxPlayersProp = state.properties.find((p) => p.key === "max-players");
+  const maxPlayers = Number(maxPlayersProp?.value) > 0 ? Number(maxPlayersProp!.value) : 0;
+  const onlineCount = state.players.online.length;
+  $("metric-players").textContent = maxPlayers > 0 ? `${onlineCount} / ${maxPlayers}` : String(onlineCount);
+  $("metric-players-bar").style.width =
+    maxPlayers > 0 ? `${Math.min(100, (onlineCount / maxPlayers) * 100).toFixed(0)}%` : "0%";
+  $("metric-players-sub").textContent = `Whitelist: ${state.players.whitelist.length} · Ops: ${state.players.ops.length}`;
+
+  if (state.latestMetrics) {
+    renderMetrics(state.latestMetrics);
   }
 
   // Fabric updater guard
@@ -520,28 +872,96 @@ function renderStatusAndControls(): void {
 }
 
 function renderMetrics(m: MetricsSnapshot): void {
+  state.latestMetrics = m;
   const cpuPct = Math.max(0, Math.min(100, m.host_cpu_percent || 0));
   $("metric-cpu").textContent = `${cpuPct.toFixed(1)}%`;
   $("metric-cpu-bar").style.width = `${cpuPct.toFixed(0)}%`;
 
   const usedRam = m.host_ram_used_bytes || 0;
   const totalRam = m.host_ram_total_bytes || 1;
-  const ramPct = Math.min(100, (usedRam / totalRam) * 100);
-  $("metric-host-ram").textContent = `${formatBytesGiB(usedRam)} / ${formatBytesGiB(totalRam)}`;
-  $("metric-host-ram-bar").style.width = `${ramPct.toFixed(0)}%`;
+  $("metric-host-ram-sub").textContent = `Host RAM: ${formatBytesGiB(usedRam)} / ${formatBytesGiB(totalRam)}`;
 
-  $("metric-java-ram").textContent =
-    m.java_rss_bytes > 0 ? formatBytesGiB(m.java_rss_bytes) : "0.00 GB";
-  $("metric-uptime").textContent = `Uptime: ${formatUptime(m.mc_uptime_secs)}`;
+  const allocBytes = parseMemoryLimitBytes(state.memory, state.totalRamMb);
+  const javaRss = m.java_rss_bytes || 0;
+  if (allocBytes > 0) {
+    const javaPct = Math.min(100, (javaRss / allocBytes) * 100);
+    $("metric-java-ram").textContent = `${formatBytesGiB(javaRss)} / ${formatBytesGiB(allocBytes)}`;
+    $("metric-java-ram-bar").style.width = `${javaPct.toFixed(0)}%`;
+    $("metric-java-ram-sub").textContent = `Allocated: ${state.memory}`;
+  } else {
+    $("metric-java-ram").textContent = formatBytesGiB(javaRss);
+    $("metric-java-ram-bar").style.width = "0%";
+    $("metric-java-ram-sub").textContent = `Limit: ${state.memory || "--"}`;
+  }
+
+  $("metric-uptime").textContent = formatUptime(m.mc_uptime_secs);
+  $("metric-uptime-bar").style.width = m.mc_uptime_secs > 0 ? "100%" : "0%";
+  $("metric-host-uptime-sub").textContent = `Host uptime: ${formatUptime(m.host_uptime_secs)}`;
 }
 
 function resetMetricsDisplay(): void {
+  state.latestMetrics = null;
   $("metric-cpu").textContent = "--%";
   $("metric-cpu-bar").style.width = "0%";
-  $("metric-host-ram").textContent = "-- / --";
-  $("metric-host-ram-bar").style.width = "0%";
+  $("metric-host-ram-sub").textContent = "Host RAM: -- / --";
   $("metric-java-ram").textContent = "0.00 GB";
-  $("metric-uptime").textContent = "Uptime: --";
+  $("metric-java-ram-bar").style.width = "0%";
+  $("metric-java-ram-sub").textContent = "Limit: --";
+  $("metric-uptime").textContent = "--";
+  $("metric-uptime-bar").style.width = "0%";
+  $("metric-host-uptime-sub").textContent = "Host uptime: --";
+  $("metric-players").textContent = "0";
+  $("metric-players-bar").style.width = "0%";
+  $("metric-players-sub").textContent = "Whitelist: 0 · Ops: 0";
+}
+
+function normalizeConsoleLevel(raw: string): "INFO" | "WARN" | "ERROR" {
+  const upper = raw.toUpperCase();
+  if (upper.includes("ERR") || upper.includes("FATAL")) return "ERROR";
+  if (upper.includes("WARN")) return "WARN";
+  return "INFO";
+}
+
+function compileConsoleSearch(raw: string): { matcher: ((text: string) => boolean) | null; invalid: boolean } {
+  const trimmed = raw.trim();
+  if (!trimmed) return { matcher: null, invalid: false };
+  if (trimmed.startsWith("/") && trimmed.length >= 2) {
+    const lastSlash = trimmed.lastIndexOf("/");
+    if (lastSlash > 0) {
+      const pattern = trimmed.slice(1, lastSlash);
+      const flags = trimmed.slice(lastSlash + 1);
+      try {
+        const re = new RegExp(pattern, flags || "i");
+        return { matcher: (text) => re.test(text), invalid: false };
+      } catch {
+        return { matcher: null, invalid: true };
+      }
+    }
+  }
+  const needle = trimmed.toLowerCase();
+  return { matcher: (text) => text.toLowerCase().includes(needle), invalid: false };
+}
+
+function lineMatchesConsoleFilters(
+  line: ConsoleLine,
+  compiled: { matcher: ((text: string) => boolean) | null; invalid: boolean },
+): boolean {
+  const lvl = normalizeConsoleLevel(line.level);
+  if (!state.consoleLevels[lvl]) return false;
+  if (state.consoleHideNoise && CONSOLE_NOISE_PATTERNS.some((re) => re.test(line.text))) {
+    return false;
+  }
+  if (compiled.invalid) return false;
+  if (compiled.matcher && !compiled.matcher(line.text)) return false;
+  return true;
+}
+
+function updateConsoleCountLabel(shown: number, total: number): void {
+  const el = $("console-line-count");
+  el.textContent =
+    shown === total
+      ? `${total} ${total === 1 ? "line" : "lines"}`
+      : `${shown} / ${total} lines`;
 }
 
 function createConsoleLineEl(line: ConsoleLine): HTMLDivElement {
@@ -565,19 +985,21 @@ function createConsoleLineEl(line: ConsoleLine): HTMLDivElement {
 
 function renderConsoleFull(): void {
   const container = $("console-output");
-  const filter = $<HTMLInputElement>("console-filter").value.trim().toLowerCase();
-  const frag = document.createDocumentFragment();
+  const rawFilter = $<HTMLInputElement>("console-filter").value;
+  const compiled = compileConsoleSearch(rawFilter);
+  $("console-filter-error").classList.toggle("hidden", !compiled.invalid);
 
+  const frag = document.createDocumentFragment();
   let shown = 0;
   for (const line of state.consoleLines) {
-    if (filter && !line.text.toLowerCase().includes(filter)) continue;
+    if (!lineMatchesConsoleFilters(line, compiled)) continue;
     frag.appendChild(createConsoleLineEl(line));
     shown++;
   }
 
   container.innerHTML = "";
   container.appendChild(frag);
-  $("console-line-count").textContent = `${shown} ${shown === 1 ? "line" : "lines"}`;
+  updateConsoleCountLabel(shown, state.consoleLines.length);
 
   if ($<HTMLInputElement>("console-autoscroll").checked) {
     container.scrollTop = container.scrollHeight;
@@ -590,18 +1012,21 @@ function appendConsoleLine(line: ConsoleLine): void {
     state.consoleLines.shift();
   }
 
-  const filter = $<HTMLInputElement>("console-filter").value.trim().toLowerCase();
-  if (filter && !line.text.toLowerCase().includes(filter)) {
+  const rawFilter = $<HTMLInputElement>("console-filter").value;
+  const compiled = compileConsoleSearch(rawFilter);
+  const container = $("console-output");
+
+  if (!lineMatchesConsoleFilters(line, compiled)) {
+    updateConsoleCountLabel(container.childElementCount, state.consoleLines.length);
     return;
   }
 
-  const container = $("console-output");
   container.appendChild(createConsoleLineEl(line));
   while (container.childElementCount > MAX_RENDERED_LINES) {
     container.firstElementChild?.remove();
   }
 
-  $("console-line-count").textContent = `${container.childElementCount} ${container.childElementCount === 1 ? "line" : "lines"}`;
+  updateConsoleCountLabel(container.childElementCount, state.consoleLines.length);
 
   if ($<HTMLInputElement>("console-autoscroll").checked) {
     container.scrollTop = container.scrollHeight;
@@ -652,6 +1077,7 @@ function renderPlayers(): void {
         await runApiAction(async (c) => {
           await c.kickPlayer(player, reason);
           showToast(`Kicked player ${player}`, "info");
+          recordHistory("players", "Kicked player", reason ? `${player} (${reason})` : player, "warn");
         });
       };
 
@@ -664,6 +1090,7 @@ function renderPlayers(): void {
           state.players = await c.manageOp(isOp ? "deop" : "op", player);
           renderPlayers();
           showToast(`${isOp ? "DeOP" : "OP"} applied to ${player}`, "success");
+          recordHistory("players", isOp ? "Revoked OP" : "Granted OP", player, "info");
         });
       };
 
@@ -676,6 +1103,7 @@ function renderPlayers(): void {
           state.players = await c.manageWhitelist(isWl ? "remove" : "add", player);
           renderPlayers();
           showToast(`Whitelist updated for ${player}`, "success");
+          recordHistory("players", isWl ? "Removed from whitelist" : "Added to whitelist", player, "info");
         });
       };
 
@@ -706,6 +1134,7 @@ function renderPlayers(): void {
           state.players = await c.manageWhitelist("remove", entry.name);
           renderPlayers();
           showToast(`Removed ${entry.name} from whitelist`, "info");
+          recordHistory("players", "Removed from whitelist", entry.name, "info");
         });
       };
 
@@ -735,6 +1164,7 @@ function renderPlayers(): void {
           state.players = await c.manageOp("deop", entry.name);
           renderPlayers();
           showToast(`DeOP applied to ${entry.name}`, "info");
+          recordHistory("players", "Revoked OP", entry.name, "info");
         });
       };
 
@@ -786,6 +1216,12 @@ function renderMods(): void {
         showToast(
           `${mod.display_name} ${mod.enabled ? "disabled" : "enabled"}`,
           "success",
+        );
+        recordHistory(
+          "config",
+          mod.enabled ? "Disabled mod" : "Enabled mod",
+          mod.display_name,
+          "info",
         );
       });
     };
@@ -930,6 +1366,7 @@ function cleanupWs(): void {
 
 function resetServerRuntimeView(): void {
   state.status = "OFFLINE";
+  state.lastObservedStatus = null;
   state.installedFabric = null;
   state.ftp = { active: false, port: 21, user: "", root_dir: "", relative_dir: "" };
   state.memory = "auto";
@@ -1052,6 +1489,7 @@ function handleWsEvent(ev: WsEvent): void {
   switch (ev.type) {
     case "init":
       state.status = ev.status;
+      state.lastObservedStatus = ev.status;
       state.installedFabric = ev.installed_fabric;
       state.ftp = ev.ftp;
       state.memory = ev.memory;
@@ -1082,6 +1520,17 @@ function handleWsEvent(ev: WsEvent): void {
       appendConsoleLine(ev.line);
       break;
     case "status_changed":
+      if (state.lastObservedStatus !== null && state.lastObservedStatus !== ev.status) {
+        recordHistory(
+          ev.status === "MAINTENANCE_FTP" || state.lastObservedStatus === "MAINTENANCE_FTP"
+            ? "maintenance"
+            : "power",
+          "Status changed",
+          `${state.lastObservedStatus} → ${ev.status}`,
+          ev.status === "ONLINE" ? "success" : "info",
+        );
+      }
+      state.lastObservedStatus = ev.status;
       state.status = ev.status;
       state.installedFabric = ev.installed_fabric;
       state.ftp = ev.ftp;
@@ -1359,6 +1808,7 @@ function openSettingsModal(
   if (showAddModeSwitcher) {
     populateTargetHostSelect();
     $<HTMLInputElement>("new-inst-server-name").value = "";
+    $<HTMLInputElement>("new-inst-ftp-user").value = "";
     setAddServerMode("instance");
   } else {
     setSettingsTab(isAdd ? "connection" : initialTab);
@@ -1776,6 +2226,7 @@ function renderBackupsList(): void {
           `Restored backup ${item.filename}. Start the server before restoring again.`,
           "success",
         );
+        recordHistory("backup", "Restored backup", item.filename, "warn");
       });
     };
 
@@ -1797,6 +2248,7 @@ function renderBackupsList(): void {
         await c.deleteBackup(item.filename);
         await loadBackupsModalData();
         showToast(`Deleted backup: ${item.filename}`, "info");
+        recordHistory("backup", "Deleted backup", item.filename, "warn");
       });
     };
 
@@ -1871,18 +2323,48 @@ function wireEvents(): void {
     });
   });
 
-  // Multi-server selector & Add Server button
-  $<HTMLSelectElement>("server-profile-select").addEventListener("change", async (e) => {
-    const selectedId = (e.target as HTMLSelectElement).value;
-    if (!selectedId || selectedId === state.appSettings.active_server_id) return;
-    state.appSettings = await saveSettings({
-      ...state.appSettings,
-      active_server_id: selectedId,
+  // Instance header & Overview Copy Address
+  $("btn-copy-address").addEventListener("click", () => {
+    void copyServerAddress($("btn-copy-address"), $("btn-copy-address-label"));
+  });
+  $("btn-overview-copy-address").addEventListener("click", () => {
+    void copyServerAddress($("btn-overview-copy-address"), $("btn-overview-copy-address-label"));
+  });
+
+  // World Controls (collapsible drawer on Overview)
+  document.querySelectorAll<HTMLButtonElement>("[data-world-cmd]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const cmd = btn.dataset.worldCmd;
+      const label = btn.dataset.worldLabel || cmd || "World command";
+      if (!cmd) return;
+      void runApiAction(async (c) => {
+        await c.sendCommand(cmd);
+        recordHistory("console", "World control", `${label} (${cmd})`, "info");
+        showToast(`Sent: ${label}`, "info");
+      });
     });
-    resetServerRuntimeView();
-    renderServerSelector();
-    renderStatusAndControls();
-    await connectToDaemon();
+  });
+
+  // History controls
+  $("history-filter").addEventListener("input", renderHistory);
+  $("history-category-filter").addEventListener("change", renderHistory);
+  $("btn-history-export-json").addEventListener("click", exportHistoryAsJson);
+  $("btn-history-export-csv").addEventListener("click", exportHistoryAsCsv);
+  $("btn-history-clear").addEventListener("click", async () => {
+    const active = getActiveProfile();
+    const ok = await askConfirm(
+      "Clear local history",
+      `Clear all locally stored client-side history events for "${active?.server_name ?? "this server"}"?`,
+      "Clear history",
+      "warning",
+    );
+    if (!ok) return;
+    state.historyEntries = active
+      ? state.historyEntries.filter((e) => e.server_id !== active.id)
+      : [];
+    saveHistoryStore();
+    renderHistory();
+    showToast("Client-side history cleared", "info");
   });
 
   $("btn-add-server").addEventListener("click", () => openSettingsModal("add", "connection"));
@@ -1964,6 +2446,7 @@ function wireEvents(): void {
       );
       const created = await targetClient.createInstance();
 
+      const customFtpUser = $<HTMLInputElement>("new-inst-ftp-user").value.trim();
       const newProfile: ServerProfile = {
         id: generateProfileId(),
         server_name: serverName,
@@ -1972,13 +2455,21 @@ function wireEvents(): void {
           ? replaceEndpointPort(targetProfile.secondary_url, created.port)
           : "",
         auth_token: created.auth_token,
-        ftp_user: targetProfile.ftp_user,
+        ftp_user: customFtpUser || targetProfile.ftp_user,
       };
 
       state.appSettings = await saveSettings({
         active_server_id: newProfile.id,
         servers: [...state.appSettings.servers, newProfile],
       });
+
+      recordHistory(
+        "instance",
+        "Created server instance",
+        `Instance #${created.instance_number} (${newProfile.server_name}) on port ${created.port}`,
+        "success",
+        newProfile,
+      );
 
       createdSuccess = true;
       state.creatingInstance = false;
@@ -2045,6 +2536,7 @@ function wireEvents(): void {
     renderServerSelector();
     renderStatusAndControls();
     showToast(`Deleted profile "${active.server_name}"`, "info");
+    recordHistory("instance", "Deleted profile", active.server_name, "warn", active);
     await connectToDaemon();
   });
 
@@ -2077,6 +2569,14 @@ function wireEvents(): void {
       active_server_id: profile.id,
       servers: nextServers,
     });
+
+    recordHistory(
+      "instance",
+      isAdd ? "Added external server" : "Updated profile",
+      `${profile.server_name} (${profile.primary_url})`,
+      "success",
+      profile,
+    );
 
     closeSettingsModal();
     resetServerRuntimeView();
@@ -2214,6 +2714,14 @@ function wireEvents(): void {
           : "Auto-Restart saved (disabled)",
         "success",
       );
+      recordHistory(
+        "config",
+        "Updated Auto-Restart",
+        updated.auto_restart_enabled
+          ? `Enabled every ${minutesToClockHours(updated.auto_restart_interval_minutes)}h (backup: ${updated.auto_restart_backup ? "yes" : "no"})`
+          : "Disabled",
+        "success",
+      );
     });
   });
 
@@ -2283,6 +2791,14 @@ function wireEvents(): void {
           : `Max backups saved (${updated.max_backups})`,
         "success",
       );
+      recordHistory(
+        "backup",
+        "Updated backup retention",
+        surplus > 0
+          ? `max_backups = ${updated.max_backups} (deleted ${surplus} oldest)`
+          : `max_backups = ${updated.max_backups}`,
+        "info",
+      );
     });
   });
 
@@ -2314,6 +2830,12 @@ function wireEvents(): void {
         `Daemon settings saved (effective RAM: -Xmx${updated.effective_memory})`,
         "success",
       );
+      recordHistory(
+        "config",
+        "Saved daemon config",
+        `memory=${updated.memory} (effective -Xmx${updated.effective_memory}), data_dir=${updated.data_dir}`,
+        "success",
+      );
     });
   });
 
@@ -2341,6 +2863,7 @@ function wireEvents(): void {
         await c.acceptEula();
         state.eulaAccepted = true;
         await c.startServer();
+        recordHistory("power", "Accepted EULA & started", "eula=true written and server started", "success");
         showToast("EULA accepted. Starting Minecraft Fabric server...", "success");
       });
       return;
@@ -2348,6 +2871,7 @@ function wireEvents(): void {
 
     await runApiAction(async (c) => {
       await c.startServer();
+      recordHistory("power", "Start requested", "Manual server start", "success");
       showToast("Starting Minecraft Fabric server...", "success");
     });
   });
@@ -2361,6 +2885,7 @@ function wireEvents(): void {
     if (!ok) return;
     await runApiAction(async (c) => {
       await c.stopServer();
+      recordHistory("power", "Stop requested", "Clean shutdown (save-all → stop)", "info");
       showToast("Server stopped cleanly", "info");
     });
   });
@@ -2374,6 +2899,7 @@ function wireEvents(): void {
     if (!ok) return;
     await runApiAction(async (c) => {
       await c.restartServer();
+      recordHistory("power", "Restart requested", "Clean restart without backup", "info");
       showToast("Restarting Minecraft server...", "info");
     });
   });
@@ -2395,6 +2921,7 @@ function wireEvents(): void {
       state.backups = refreshed.backups;
       state.restoreLocked = refreshed.restore_locked;
       renderBackupsPanel();
+      recordHistory("backup", "Stop - Backup", `Created ${res.backup.filename}`, "success");
       showToast(`Backup created: ${res.backup.filename}`, "success");
     });
   });
@@ -2416,6 +2943,7 @@ function wireEvents(): void {
       state.backups = refreshed.backups;
       state.restoreLocked = refreshed.restore_locked;
       renderBackupsPanel();
+      recordHistory("backup", "Restart - Backup", `Created ${res.backup.filename}`, "success");
       showToast(`Backup ${res.backup.filename} ready. Starting server...`, "success");
     });
   });
@@ -2425,8 +2953,29 @@ function wireEvents(): void {
   $("btn-cancel-backups").addEventListener("click", closeBackupsModal);
   $("btn-refresh-backups").addEventListener("click", () => void loadBackupsModalData());
 
-  // Maintenance FTP Mode
+  const handleDisableMaintenance = async (): Promise<void> => {
+    await runApiAction(async (c) => {
+      await c.disableMaintenance();
+      await refreshAllAuxiliaryTabs();
+      recordHistory(
+        "maintenance",
+        "Closed Maintenance Mode (FTP)",
+        "vsftpd stopped; server remains OFFLINE until manually started",
+        "success",
+      );
+      showToast(
+        "Maintenance Mode closed (vsftpd stopped). Server is OFFLINE — click Start when ready.",
+        "success",
+      );
+    });
+  };
+
+  // Maintenance FTP Mode (toggle in control strip + button in FTP banner)
   $("btn-maintenance-enable").addEventListener("click", async () => {
+    if (state.status === "MAINTENANCE_FTP") {
+      await handleDisableMaintenance();
+      return;
+    }
     const profile = getActiveProfile();
     const activeHost = state.connection?.host || "the active host";
     const ftpPort = state.ftp.port || 21;
@@ -2434,22 +2983,25 @@ function wireEvents(): void {
     const folder = state.ftp.relative_dir || state.ftp.root_dir || "deneb/server";
     const ok = await askConfirm(
       "Enable Maintenance Mode (FTP)",
-      `This mode will run:\n1. save-all and stop only on this Minecraft instance (without affecting other instances).\n2. sudo systemctl start vsftpd on the server.\n\nYou can connect via FileZilla to:\n• Host: ${activeHost}\n• Port: ${ftpPort}\n• Username: ${ftpUser}\n• Folder: ${folder}`,
+      `This mode will run:\n1. save-all and stop only on this Minecraft instance (without affecting other instances).\n2. sudo systemctl start vsftpd on the server.\n\nWhen you close Maintenance Mode later, vsftpd will stop and the server will remain OFFLINE until you click Start.\n\nYou can connect via FileZilla to:\n• Host: ${activeHost}\n• Port: ${ftpPort}\n• Username: ${ftpUser}\n• Folder: ${folder}`,
       "Enable FTP Mode",
     );
     if (!ok) return;
     await runApiAction(async (c) => {
       await c.enableMaintenance();
+      recordHistory(
+        "maintenance",
+        "Enabled Maintenance Mode (FTP)",
+        `vsftpd started on port ${ftpPort} (${folder})`,
+        "warn",
+      );
       showToast("FTP Maintenance Mode active (vsftpd started)", "warn");
     });
   });
 
-  $("btn-maintenance-disable").addEventListener("click", () =>
-    void runApiAction(async (c) => {
-      await c.disableMaintenance();
-      showToast("vsftpd stopped. Restoring Minecraft instance...", "success");
-    }),
-  );
+  $("btn-maintenance-disable").addEventListener("click", () => {
+    void handleDisableMaintenance();
+  });
 
   // Copy FTP buttons
   document.querySelectorAll<HTMLButtonElement>(".btn-copy").forEach((btn) => {
@@ -2495,10 +3047,60 @@ function wireEvents(): void {
     }
   });
 
+  // Console filters (level toggles, Hide Console Noise, regex search)
+  document.querySelectorAll<HTMLButtonElement>("[data-log-level]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const lvl = btn.dataset.logLevel as "INFO" | "WARN" | "ERROR";
+      state.consoleLevels[lvl] = !state.consoleLevels[lvl];
+      btn.classList.toggle("active", state.consoleLevels[lvl]);
+      renderConsoleFull();
+    });
+  });
+
+  $<HTMLInputElement>("console-hide-noise").addEventListener("change", (e) => {
+    state.consoleHideNoise = (e.target as HTMLInputElement).checked;
+    renderConsoleFull();
+  });
+
   $("console-filter").addEventListener("input", renderConsoleFull);
   $("btn-console-clear").addEventListener("click", () => {
     state.consoleLines = [];
     renderConsoleFull();
+  });
+
+  // Quick In-Game Announcement bar (reuses POST /api/server/command)
+  const announceMode = $<HTMLSelectElement>("announce-mode");
+  const announceColor = $<HTMLSelectElement>("announce-color");
+  announceMode.addEventListener("change", () => {
+    announceColor.classList.toggle("hidden", announceMode.value !== "styled");
+  });
+
+  $("console-announce-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const inp = $<HTMLInputElement>("announce-input");
+    const msg = inp.value.trim();
+    if (!msg) return;
+    const mode = announceMode.value;
+    const color = announceColor.value || "gold";
+    const cmd =
+      mode === "styled"
+        ? `tellraw @a ${JSON.stringify([
+            { text: "[Server] ", color, bold: true },
+            { text: msg, color: "white" },
+          ])}`
+        : `say ${msg}`;
+
+    await runApiAction(async (c) => {
+      await c.sendCommand(cmd);
+      inp.value = "";
+      recordHistory(
+        "console",
+        "Broadcast announcement",
+        mode === "styled" ? `[tellraw/${color}] ${msg}` : `[say] ${msg}`,
+        "info",
+      );
+      showToast("Announcement sent", "success");
+    });
   });
 
   // Players filter & actions
@@ -2521,6 +3123,7 @@ function wireEvents(): void {
       inp.value = "";
       renderPlayers();
       showToast(`Added ${player} to whitelist`, "success");
+      recordHistory("players", "Added to whitelist", player, "success");
     });
   });
 
@@ -2534,6 +3137,7 @@ function wireEvents(): void {
       inp.value = "";
       renderPlayers();
       showToast(`Granted OP to ${player}`, "success");
+      recordHistory("players", "Granted OP", player, "success");
     });
   });
 
@@ -2546,6 +3150,8 @@ function wireEvents(): void {
       await c.saveProperties(state.properties);
       state.propertiesDirty = false;
       renderProperties();
+      renderStatusAndControls();
+      recordHistory("config", "Saved server.properties", `${state.properties.length} entries`, "success");
       showToast("Saved server.properties (comments preserved)", "success");
     }),
   );
@@ -2586,6 +3192,7 @@ function wireEvents(): void {
       state.installedFabric = res.installed;
       state.serverJarPresent = Boolean(res.installed.jar_name);
       renderStatusAndControls();
+      recordHistory("fabric", "Updated Fabric server", `${res.jar_name} (MC ${mc}, Loader ${loader})`, "success");
       showToast(`Fabric installed: ${res.jar_name}`, "success");
     });
   });
@@ -2593,10 +3200,12 @@ function wireEvents(): void {
 
 async function bootstrap(): Promise<void> {
   void hydrateIcons();
+  state.historyEntries = loadHistoryStore();
   wireEvents();
   state.appSettings = await loadSettings();
   renderServerSelector();
   renderStatusAndControls();
+  renderHistory();
   window.setInterval(renderAutoRestartBadge, 1000);
   await connectToDaemon();
 }
