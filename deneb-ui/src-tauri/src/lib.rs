@@ -151,13 +151,43 @@ fn settings_file_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
 }
 
 fn write_settings_file(path: &PathBuf, settings: &AppSettings) -> Result<(), String> {
+    use std::io::Write;
+
     let json = serde_json::to_string_pretty(settings).map_err(|e| e.to_string())?;
-    fs::write(path, json).map_err(|e| format!("Failed to save configuration: {}", e))?;
+    let tmp_path = path.with_file_name(".settings.json.tmp");
+
+    {
+        let mut opts = fs::OpenOptions::new();
+        opts.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        let mut file = opts
+            .open(&tmp_path)
+            .map_err(|e| format!("Failed to create temporary configuration: {}", e))?;
+        file.write_all(json.as_bytes())
+            .map_err(|e| format!("Failed to write temporary configuration: {}", e))?;
+        file.sync_all()
+            .map_err(|e| format!("Failed to sync temporary configuration: {}", e))?;
+    }
 
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
+        fs::set_permissions(&tmp_path, fs::Permissions::from_mode(0o600))
+            .map_err(|e| format!("Failed to set configuration permissions: {}", e))?;
+    }
+
+    fs::rename(&tmp_path, path)
+        .map_err(|e| format!("Failed to save configuration: {}", e))?;
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(path, fs::Permissions::from_mode(0o600))
+            .map_err(|e| format!("Failed to set configuration permissions: {}", e))?;
     }
 
     Ok(())
@@ -326,20 +356,18 @@ async fn detect_best_endpoint(
         };
     }
 
-    let primary_fut = tokio::spawn(probe_single(
+    let mut primary_fut = tokio::spawn(probe_single(
         client.clone(),
         "PRIMARY",
         primary,
         auth_token.clone(),
     ));
-    let secondary_fut = tokio::spawn(probe_single(client, "SECONDARY", secondary, auth_token));
-
-    tokio::pin!(primary_fut);
-    tokio::pin!(secondary_fut);
+    let mut secondary_fut = tokio::spawn(probe_single(client, "SECONDARY", secondary, auth_token));
 
     tokio::select! {
         res_primary = &mut primary_fut => {
             if let Ok(Ok(ok)) = res_primary {
+                secondary_fut.abort();
                 return ok;
             }
             if let Ok(Ok(ok)) = secondary_fut.await {
@@ -348,6 +376,7 @@ async fn detect_best_endpoint(
         }
         res_secondary = &mut secondary_fut => {
             if let Ok(Ok(ok)) = res_secondary {
+                primary_fut.abort();
                 return ok;
             }
             if let Ok(Ok(ok)) = primary_fut.await {

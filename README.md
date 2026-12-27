@@ -205,11 +205,11 @@ You also need **Rust (`rustup`)** and **Node.js (v20+) + `npm`** on the Client P
 Clone Deneb onto your **Client PC** and enter the project directory:
 
 ```bash
-git clone https://github.com/DDiamir/Deneb.git
-cd Deneb
+git clone https://github.com/DDiamir/deneb.git
+cd deneb
 ```
 
-*(Or via SSH if you prefer: `git clone git@github.com:DDiamir/Deneb.git && cd Deneb`.)*
+*(Or via SSH if you prefer: `git clone git@github.com:DDiamir/deneb.git && cd deneb`.)*
 
 ### Step 2: Deploy `deneb-daemon` to the Server PC
 

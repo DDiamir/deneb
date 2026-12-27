@@ -76,12 +76,8 @@ async fn main() -> Result<()> {
 
     if created {
         info!(
-            "Se generó una configuración inicial en {}",
+            "Se generó una configuración inicial (0600) en {}. Consulta auth_token en ese archivo para conectarte desde deneb-ui.",
             cfg_path.display()
-        );
-        info!(
-            "Token de autenticación generado: {} (guárdalo en deneb-ui)",
-            config.server.auth_token
         );
     } else {
         info!("Configuración cargada desde {}", cfg_path.display());

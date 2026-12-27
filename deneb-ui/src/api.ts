@@ -419,21 +419,6 @@ export class DaemonClient {
     });
   }
 
-  async uploadMods(files: FileList | File[]): Promise<{ ok: boolean; uploaded: ModItem[] }> {
-    const form = new FormData();
-    Array.from(files).forEach((f) => form.append("file", f, f.name));
-    return this.request("/api/mods/upload", {
-      method: "POST",
-      body: form,
-    });
-  }
-
-  deleteMod(filename: string): Promise<{ ok: boolean }> {
-    return this.request(`/api/mods/${encodeURIComponent(filename)}`, {
-      method: "DELETE",
-    });
-  }
-
   getFabricVersions(): Promise<FabricVersionsResponse> {
     return this.request("/api/fabric/versions");
   }

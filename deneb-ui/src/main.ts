@@ -41,6 +41,8 @@ interface AppState {
   client: DaemonClient | null;
   ws: WebSocket | null;
   reconnectTimer: number | null;
+  reconnectAttempt: number;
+  connectSeq: number;
   status: ServerStatus;
   installedFabric: InstalledFabricInfo | null;
   ftp: FtpInfo;
@@ -92,6 +94,8 @@ const state: AppState = {
   client: null,
   ws: null,
   reconnectTimer: null,
+  reconnectAttempt: 0,
+  connectSeq: 0,
   status: "OFFLINE",
   installedFabric: null,
   ftp: { active: false, port: 21, user: "", root_dir: "", relative_dir: "" },
@@ -135,6 +139,7 @@ const state: AppState = {
 };
 
 const MAX_RENDERED_LINES = 600;
+const RECONNECT_BACKOFF_MS = [3000, 5000, 10000, 30000] as const;
 const HISTORY_STORAGE_KEY = "deneb_ui_history_v1";
 const MAX_HISTORY_PER_SERVER = 500;
 const MAX_HISTORY_TOTAL = 2000;
@@ -1622,7 +1627,27 @@ function resetServerRuntimeView(): void {
   renderProperties();
 }
 
-async function connectToDaemon(): Promise<void> {
+function scheduleReconnect(seq: number): void {
+  if (seq !== state.connectSeq) return;
+  if (state.reconnectTimer !== null) {
+    window.clearTimeout(state.reconnectTimer);
+  }
+  const delayMs =
+    RECONNECT_BACKOFF_MS[Math.min(state.reconnectAttempt, RECONNECT_BACKOFF_MS.length - 1)];
+  state.reconnectAttempt = Math.min(state.reconnectAttempt + 1, RECONNECT_BACKOFF_MS.length - 1);
+  state.reconnectTimer = window.setTimeout(() => {
+    state.reconnectTimer = null;
+    if (seq !== state.connectSeq) return;
+    void connectToDaemon({ isReconnect: true });
+  }, delayMs);
+}
+
+async function connectToDaemon(options?: { isReconnect?: boolean }): Promise<void> {
+  const isReconnect = options?.isReconnect === true;
+  if (!isReconnect) {
+    state.reconnectAttempt = 0;
+  }
+  const seq = ++state.connectSeq;
   cleanupWs();
 
   const profile = getActiveProfile();
@@ -1638,13 +1663,19 @@ async function connectToDaemon(): Promise<void> {
   renderConnectionBadge("connecting");
 
   const probe = await detectBestEndpoint(profile);
+  if (seq !== state.connectSeq || getActiveProfile()?.id !== profile.id) {
+    return;
+  }
   state.connection = probe;
 
   if (!probe.connected) {
     state.client = null;
     renderConnectionBadge("disconnected");
     renderStatusAndControls();
-    showToast(probe.error ?? "Could not connect to the server", "error");
+    if (!isReconnect) {
+      showToast(probe.error ?? "Could not connect to the server", "error");
+    }
+    scheduleReconnect(seq);
     return;
   }
 
@@ -1659,30 +1690,39 @@ async function connectToDaemon(): Promise<void> {
     state.client = null;
     renderConnectionBadge(badgeMode, probe.latency_ms);
     renderStatusAndControls();
-    showToast(
-      "The server responded, but the authentication token is invalid or empty.",
-      "warn",
-    );
-    openSettingsModal("edit", "connection");
+    if (!isReconnect) {
+      showToast(
+        "The server responded, but the authentication token is invalid or empty.",
+        "warn",
+      );
+      openSettingsModal("edit", "connection");
+    }
     return;
   }
 
+  state.reconnectAttempt = 0;
   state.client = new DaemonClient(probe.base_url, profile.auth_token);
   renderConnectionBadge(badgeMode, probe.latency_ms);
   renderStatusAndControls();
 
-  openWebSocket();
+  openWebSocket(seq);
   void refreshAllAuxiliaryTabs();
 }
 
-function openWebSocket(): void {
-  if (!state.client) return;
+function openWebSocket(seq: number): void {
+  if (!state.client || seq !== state.connectSeq) return;
   cleanupWs();
 
   const ws = new WebSocket(state.client.getWsUrl());
   state.ws = ws;
 
+  ws.onopen = () => {
+    if (seq !== state.connectSeq || state.ws !== ws) return;
+    state.reconnectAttempt = 0;
+  };
+
   ws.onmessage = (ev) => {
+    if (seq !== state.connectSeq || state.ws !== ws) return;
     try {
       const msg = JSON.parse(String(ev.data)) as WsEvent;
       handleWsEvent(msg);
@@ -1692,13 +1732,11 @@ function openWebSocket(): void {
   };
 
   ws.onclose = () => {
-    if (state.ws !== ws) return;
+    if (seq !== state.connectSeq || state.ws !== ws) return;
     state.ws = null;
     renderConnectionBadge("disconnected");
     renderBackupsPanel();
-    state.reconnectTimer = window.setTimeout(() => {
-      void connectToDaemon();
-    }, 3000);
+    scheduleReconnect(seq);
   };
 
   ws.onerror = () => {

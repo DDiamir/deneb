@@ -7,8 +7,9 @@ use crate::mods;
 use crate::players;
 use crate::properties::{self, PropertyEntry};
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::extract::{DefaultBodyLimit, Multipart, Path as AxumPath, Query, Request, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::extract::{Path as AxumPath, Query, Request, State};
+use axum::http::header::{HeaderName, CONTENT_TYPE};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
@@ -17,8 +18,8 @@ use futures_util::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::sync::Arc;
-use tower_http::cors::{Any, CorsLayer};
-use tracing::{debug, warn};
+use tower_http::cors::{AllowOrigin, CorsLayer};
+use tracing::debug;
 
 pub type AppState = Arc<ServerManager>;
 
@@ -47,11 +48,6 @@ pub fn build_router(state: AppState) -> Router {
         .route("/properties", get(get_properties).put(put_properties))
         .route("/mods", get(list_mods))
         .route("/mods/toggle", post(toggle_mod))
-        .route(
-            "/mods/upload",
-            post(upload_mods).layer(DefaultBodyLimit::max(256 * 1024 * 1024)),
-        )
-        .route("/mods/{filename}", delete(delete_mod))
         .route("/fabric/versions", get(get_fabric_versions))
         .route("/fabric/update", post(update_fabric))
         .layer(middleware::from_fn_with_state(
@@ -60,9 +56,23 @@ pub fn build_router(state: AppState) -> Router {
         ));
 
     let cors = CorsLayer::new()
-        .allow_origin(Any)
-        .allow_methods(Any)
-        .allow_headers(Any);
+        .allow_origin(AllowOrigin::list([
+            HeaderValue::from_static("http://tauri.localhost"),
+            HeaderValue::from_static("https://tauri.localhost"),
+            HeaderValue::from_static("tauri://localhost"),
+            HeaderValue::from_static("http://localhost:1420"),
+            HeaderValue::from_static("http://127.0.0.1:1420"),
+            HeaderValue::from_static("http://localhost:5173"),
+            HeaderValue::from_static("http://127.0.0.1:5173"),
+        ]))
+        .allow_methods([
+            Method::GET,
+            Method::POST,
+            Method::PUT,
+            Method::DELETE,
+            Method::OPTIONS,
+        ])
+        .allow_headers([CONTENT_TYPE, HeaderName::from_static("x-auth-token")]);
 
     Router::new()
         .route("/api/health", get(health_check))
@@ -106,6 +116,15 @@ async fn health_check(State(state): State<AppState>, headers: HeaderMap) -> impl
         .unwrap_or("");
     let cfg = state.get_config().await;
     let auth_ok = !provided.is_empty() && verify_token(&cfg.server.auth_token, provided);
+
+    if !auth_ok {
+        return Json(json!({
+            "ok": true,
+            "service": "deneb-daemon",
+            "auth_ok": false,
+        }));
+    }
+
     let status = state.runtime.read().await.status;
     let installed = detect_fabric_jar(&cfg.minecraft);
     let server_jar_present = installed.jar_name.is_some();
@@ -113,23 +132,18 @@ async fn health_check(State(state): State<AppState>, headers: HeaderMap) -> impl
     let ftp_available = *state.ftp_available.read().await;
     let total_ram_mb = host_total_ram_mb();
 
-    let mut payload = json!({
+    Json(json!({
         "ok": true,
         "service": "deneb-daemon",
         "version": env!("CARGO_PKG_VERSION"),
-        "auth_ok": auth_ok,
+        "auth_ok": true,
         "status": status,
         "total_ram_mb": total_ram_mb,
         "server_jar_present": server_jar_present,
         "eula_accepted": eula_accepted,
         "ftp_available": ftp_available,
-    });
-
-    if auth_ok {
-        payload["data_dir"] = json!(cfg.minecraft.data_dir.display().to_string());
-    }
-
-    Json(payload)
+        "data_dir": cfg.minecraft.data_dir.display().to_string(),
+    }))
 }
 
 async fn get_status(State(state): State<AppState>) -> impl IntoResponse {
@@ -396,7 +410,15 @@ async fn put_properties(
     let data_dir = state.data_dir().await;
     match properties::write_properties(&data_dir, &payload.entries) {
         Ok(()) => Json(json!({ "ok": true })).into_response(),
-        Err(e) => api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
+        Err(e) => {
+            let msg = e.to_string();
+            let code = if msg.contains("inválida") {
+                StatusCode::BAD_REQUEST
+            } else {
+                StatusCode::INTERNAL_SERVER_ERROR
+            };
+            api_error(code, msg)
+        }
     }
 }
 
@@ -417,42 +439,6 @@ async fn toggle_mod(State(state): State<AppState>, Json(body): Json<ToggleModBod
     let data_dir = state.data_dir().await;
     match mods::toggle_mod(&data_dir, &body.filename) {
         Ok(item) => Json(item).into_response(),
-        Err(e) => api_error(StatusCode::BAD_REQUEST, e),
-    }
-}
-
-async fn upload_mods(State(state): State<AppState>, mut multipart: Multipart) -> Response {
-    let data_dir = state.data_dir().await;
-    let mut uploaded = Vec::new();
-    while let Ok(Some(field)) = multipart.next_field().await {
-        let filename = match field.file_name() {
-            Some(name) => name.to_string(),
-            None => continue,
-        };
-        let bytes = match field.bytes().await {
-            Ok(b) => b,
-            Err(e) => return api_error(StatusCode::BAD_REQUEST, e),
-        };
-        match mods::save_uploaded_mod(&data_dir, &filename, &bytes) {
-            Ok(item) => uploaded.push(item),
-            Err(e) => return api_error(StatusCode::BAD_REQUEST, e),
-        }
-    }
-
-    if uploaded.is_empty() {
-        return api_error(StatusCode::BAD_REQUEST, "No se recibió ningún archivo .jar");
-    }
-
-    Json(json!({ "ok": true, "uploaded": uploaded })).into_response()
-}
-
-async fn delete_mod(
-    State(state): State<AppState>,
-    AxumPath(filename): AxumPath<String>,
-) -> Response {
-    let data_dir = state.data_dir().await;
-    match mods::delete_mod(&data_dir, &filename) {
-        Ok(()) => Json(json!({ "ok": true })).into_response(),
         Err(e) => api_error(StatusCode::BAD_REQUEST, e),
     }
 }
@@ -490,7 +476,6 @@ struct WsQuery {
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 enum WsClientMsg {
-    Command { command: String },
     Ping,
 }
 
@@ -525,6 +510,7 @@ async fn ws_handler(
 async fn handle_ws_connection(socket: WebSocket, state: AppState) {
     let (mut sender, mut receiver) = socket.split();
     let mut rx = state.ws_tx.subscribe();
+    let (direct_tx, mut direct_rx) = tokio::sync::mpsc::channel::<WsEvent>(16);
 
     // Immediately sync state + 500-line console history
     let init_event = state.build_ws_init().await;
@@ -534,39 +520,42 @@ async fn handle_ws_connection(socket: WebSocket, state: AppState) {
         }
     }
 
-    let send_task = tokio::spawn(async move {
+    let send_state = state.clone();
+    let mut send_task = tokio::spawn(async move {
         loop {
-            match rx.recv().await {
-                Ok(event) => {
-                    if let Ok(payload) = serde_json::to_string(&event) {
-                        if sender.send(Message::Text(payload.into())).await.is_err() {
-                            break;
-                        }
+            let event = tokio::select! {
+                direct = direct_rx.recv() => {
+                    match direct {
+                        Some(ev) => ev,
+                        None => break,
                     }
                 }
-                Err(tokio::sync::broadcast::error::RecvError::Lagged(skipped)) => {
-                    debug!("Cliente WS atrasado, omitidos {} eventos", skipped);
+                bcast = rx.recv() => {
+                    match bcast {
+                        Ok(ev) => ev,
+                        Err(tokio::sync::broadcast::error::RecvError::Lagged(skipped)) => {
+                            debug!("Cliente WS atrasado ({} eventos omitidos); reenviando snapshot", skipped);
+                            send_state.build_ws_init().await
+                        }
+                        Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                    }
                 }
-                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+            };
+            if let Ok(payload) = serde_json::to_string(&event) {
+                if sender.send(Message::Text(payload.into())).await.is_err() {
+                    break;
+                }
             }
         }
     });
 
-    let recv_state = state.clone();
-    let recv_task = tokio::spawn(async move {
+    let mut recv_task = tokio::spawn(async move {
         while let Some(Ok(msg)) = receiver.next().await {
             match msg {
                 Message::Text(text) => {
-                    if let Ok(parsed) = serde_json::from_str::<WsClientMsg>(&text) {
-                        match parsed {
-                            WsClientMsg::Command { command } => {
-                                if let Err(e) = recv_state.send_command(&command).await {
-                                    warn!("Error ejecutando comando WS: {}", e);
-                                }
-                            }
-                            WsClientMsg::Ping => {
-                                let _ = recv_state.ws_tx.send(WsEvent::Pong);
-                            }
+                    if let Ok(WsClientMsg::Ping) = serde_json::from_str::<WsClientMsg>(&text) {
+                        if direct_tx.try_send(WsEvent::Pong).is_err() {
+                            debug!("Canal unicast WS lleno o cerrado al responder ping");
                         }
                     }
                 }
@@ -577,7 +566,11 @@ async fn handle_ws_connection(socket: WebSocket, state: AppState) {
     });
 
     tokio::select! {
-        _ = send_task => {},
-        _ = recv_task => {},
+        _ = &mut send_task => {
+            recv_task.abort();
+        }
+        _ = &mut recv_task => {
+            send_task.abort();
+        }
     }
 }

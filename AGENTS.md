@@ -121,7 +121,7 @@ Deneb/
 - `src/monitor.rs`: Tarea `tokio` cada 2 s con `sysinfo` que recopila CPU % del host, RAM total/usada del host, RAM RSS del PID Java, uptime y (en caché cada 30 s vía `spawn_blocking`) el tamaño total de `data_dir` y el espacio ocupado/total del disco del host.
 - `src/players.rs`: Lectura de `whitelist.json` y `ops.json`, validación estricta de nombres de jugador y ejecución de `kick`, `whitelist add/remove` y `op/deop`.
 - `src/properties.rs`: Lectura (devolviendo `[]` si el archivo aún no existe) y escritura atómica de `server.properties` preservando comentarios, líneas en blanco y orden original.
-- `src/mods.rs`: Listado, activación/desactivación (`.jar` ↔ `.jar.disabled`), subida multipart (validando cabecera `PK`) y eliminación de mods en `mods/` con protección contra path traversal.
+- `src/mods.rs`: Listado y activación/desactivación (`.jar` ↔ `.jar.disabled`) de mods en `mods/` con protección contra path traversal (la carga/eliminación de archivos se gestiona vía Modo Mantenimiento FTP).
 - `src/fabric.rs`: Consulta a `meta.fabricmc.net/v2/versions/{game,loader,installer}`, descarga del JAR autocontenido y reemplazo seguro (solo en estado `OFFLINE`).
 
 #### `deneb-ui/`
@@ -142,7 +142,7 @@ Deneb/
 
 #### `deploy/`
 - `deneb-daemon.service`: Plantilla de referencia de unidad `systemd` de usuario (`ExecStart=%h/deneb-daemon/deneb-daemon --config %h/.config/deneb-daemon/config.toml`).
-- `setup-server.sh`: Instalador local directamente en el PC Servidor; verifica/instala de forma idempotente Temurin 8/17/21 en `/opt/temurin-{8,17,21}-jre`, compila release, reemplaza el binario atómicamente, soporta `--new-instance` (`deneb_2` :8766, `deneb_3` :8767…), crea `config*.toml` (`0600`) con `auth_token` y RAM al ~70 %, habilita `linger`, arranca la unidad dedicada, valida `/api/health` e imprime URL y `auth_token`.
+- `setup-server.sh`: Instalador local directamente en el PC Servidor; verifica/instala de forma idempotente Temurin 8/17/21 en `/opt/temurin-{8,17,21}-jre`, compila release, reemplaza el binario atómicamente, soporta `--new-instance` (`deneb_2` :8766, `deneb_3` :8767…, elevando `local_root` de `vsftpd` a `$HOME` en multi-instancia), crea `config*.toml` (`0600` con `umask 077`) con `auth_token` y `memory = "auto"`, habilita `linger`, arranca la unidad dedicada, valida `/api/health` e imprime URL y `auth_token`.
 - `deploy.sh`: Despliegue remoto SSH/SCP desde el PC Cliente; verifica/instala de forma idempotente Temurin 8/17/21 en `/opt/temurin-{8,17,21}-jre`, admite `<usuario@host>` o `TARGET`, `[--remote-build | --binary]` y `[--new-instance]` sin interrumpir instancias previas.
 
 ---
@@ -151,7 +151,7 @@ Deneb/
 
 ### Autenticación
 - **HTTP REST:** Todos los endpoints bajo `/api/*` (salvo `/api/health`) exigen el header `X-Auth-Token: <auth_token>`; si falta o no coincide, devuelven `401 Unauthorized`.
-- **`GET /api/health`:** Público para descubrimiento rápido; devuelve `ok`, `service`, `version`, `auth_ok`, `status`, `total_ram_mb`, `server_jar_present`, `eula_accepted`, `ftp_available` (y añade `data_dir` cuando `auth_ok` es `true`).
+- **`GET /api/health`:** Público para descubrimiento rápido; sin token válido devuelve únicamente `ok`, `service` y `auth_ok: false`. Cuando `auth_ok` es `true`, añade `version`, `status`, `total_ram_mb`, `server_jar_present`, `eula_accepted`, `ftp_available` y `data_dir`.
 - **WebSocket (`/ws`):** Requiere `?token=<auth_token>` (o header `X-Auth-Token`).
 
 ### Endpoints REST (`deneb-daemon/src/api.rs`)
@@ -184,8 +184,6 @@ Deneb/
 | `PUT` | `/api/properties` | Guarda `server.properties` preservando comentarios. Body: `{"entries": [...]}`. |
 | `GET` | `/api/mods` | Lista `.jar` y `.jar.disabled` en `mods/` → `{"mods": [...]}`. |
 | `POST` | `/api/mods/toggle` | Renombra `.jar` ↔ `.jar.disabled`. Body: `{"filename": "..."}`. |
-| `POST` | `/api/mods/upload` | Sube uno o más `.jar` vía `multipart/form-data` (límite 256 MB). |
-| `DELETE` | `/api/mods/{filename}` | Elimina un mod `.jar` o `.jar.disabled`. |
 | `GET` | `/api/fabric/versions` | Consulta `meta.fabricmc.net` y devuelve `{installed, game, loader, installer}`. |
 | `POST` | `/api/fabric/update` | Requiere `OFFLINE`; descarga y reemplaza el JAR Fabric desde `meta.fabricmc.net`. Body: `{"mc_version", "loader_version", "installer_version?"}`. |
 
@@ -197,9 +195,8 @@ Deneb/
   - `status_changed`: `{ "type": "status_changed", "status", "installed_fabric", "ftp", "memory", "server_jar_present", "eula_accepted", "ftp_available", "data_dir", "auto_restart_enabled", "auto_restart_interval_minutes", "auto_restart_backup", "max_backups", "next_auto_restart_at", "restore_locked" }`
   - `metrics` *(cada 2 s)*: `{ "type": "metrics", "metrics": { "timestamp", "host_cpu_percent", "host_ram_total_bytes", "host_ram_used_bytes", "java_pid", "java_rss_bytes", "mc_uptime_secs", "host_uptime_secs", "instance_disk_bytes", "host_disk_total_bytes", "host_disk_used_bytes" } }`
   - `players_updated`: `{ "type": "players_updated", "online_players": ["..."] }`
-  - `pong`: `{ "type": "pong" }`
+  - `pong`: `{ "type": "pong" }` *(respuesta unicast solo al remitente)*
 - **Mensajes Cliente → Servidor (`WsClientMsg`):**
-  - `{ "type": "command", "command": "..." }`
   - `{ "type": "ping" }`
 
 ---

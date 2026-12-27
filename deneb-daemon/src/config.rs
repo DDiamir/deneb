@@ -406,13 +406,29 @@ impl AppConfig {
                 .unwrap_or("config.toml")
         );
         let tmp_path = path.with_file_name(tmp_name);
-        fs::write(&tmp_path, serialized)
-            .with_context(|| format!("No se pudo escribir {}", tmp_path.display()))?;
+        {
+            use std::io::Write;
+            let mut opts = fs::OpenOptions::new();
+            opts.write(true).create(true).truncate(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                opts.mode(0o600);
+            }
+            let mut file = opts
+                .open(&tmp_path)
+                .with_context(|| format!("No se pudo crear {}", tmp_path.display()))?;
+            file.write_all(serialized.as_bytes())
+                .with_context(|| format!("No se pudo escribir {}", tmp_path.display()))?;
+            file.sync_all()
+                .with_context(|| format!("No se pudo sincronizar {}", tmp_path.display()))?;
+        }
 
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            let _ = fs::set_permissions(&tmp_path, fs::Permissions::from_mode(0o600));
+            fs::set_permissions(&tmp_path, fs::Permissions::from_mode(0o600))
+                .with_context(|| format!("No se pudo fijar permisos 0600 en {}", tmp_path.display()))?;
         }
 
         fs::rename(&tmp_path, path)
@@ -421,7 +437,8 @@ impl AppConfig {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
+            fs::set_permissions(path, fs::Permissions::from_mode(0o600))
+                .with_context(|| format!("No se pudo fijar permisos 0600 en {}", path.display()))?;
         }
 
         Ok(())
@@ -569,5 +586,26 @@ java8_path = "/custom/java8/bin/java"
             cfg.minecraft.java_8_bin,
             PathBuf::from("/custom/java8/bin/java")
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn test_save_to_sets_0600_permissions() {
+        use std::os::unix::fs::PermissionsExt;
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("deneb-cfg-test-{}-{}", std::process::id(), nanos));
+        let path = dir.join("config.toml");
+
+        let cfg = AppConfig::default_with_generated_token();
+        cfg.save_to(&path).expect("save_to should succeed");
+
+        let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        let _ = fs::remove_dir_all(&dir);
+        assert_eq!(mode, 0o600);
     }
 }

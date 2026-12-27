@@ -518,12 +518,6 @@ code {
 }
 
 /* Metrics */
-.topbar-metrics {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
 .metric-chip {
   background: var(--bg-card);
   border: 1px solid var(--border);
@@ -533,10 +527,6 @@ code {
   display: flex;
   flex-direction: column;
   gap: 2px;
-}
-
-.metric-chip-accent {
-  border-color: rgba(16, 185, 129, 0.3);
 }
 
 .metric-label {
@@ -578,12 +568,6 @@ code {
 }
 
 /* Connection Badge */
-.topbar-connection {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
 .conn-badge {
   display: inline-flex;
   align-items: center;
@@ -860,16 +844,6 @@ code {
   background: var(--primary-hover);
 }
 
-.btn-success {
-  background: var(--success);
-  color: #052e1e;
-}
-
-.btn-success:hover:not(:disabled) {
-  background: #059669;
-  color: #ecfdf5;
-}
-
 .btn-start-primary,
 #btn-start {
   background: #065f46;
@@ -972,16 +946,6 @@ code {
   color: #1c1100;
   filter: brightness(1.05);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18);
-}
-
-.btn-warning-outline {
-  background: rgba(245, 158, 11, 0.1);
-  border-color: rgba(245, 158, 11, 0.45);
-  color: #fbbf24;
-}
-
-.btn-warning-outline:hover:not(:disabled) {
-  background: rgba(245, 158, 11, 0.22);
 }
 
 .btn-icon {
@@ -1872,29 +1836,7 @@ input[type="checkbox"]:disabled {
   border-left-color: var(--warning);
 }
 
-/* Multi-server Switcher in Topbar */
-.server-switcher {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-left: 4px;
-}
-
-select.server-select {
-  width: auto;
-  min-width: 155px;
-  max-width: 220px;
-  font-weight: 600;
-}
-
 /* FTP Unavailable Hint */
-.control-maintenance {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
 .ftp-unavailable-hint {
   font-size: 11.5px;
   color: #fbbf24;
@@ -1934,16 +1876,6 @@ select.server-select {
   gap: 6px;
   border-bottom: 1px solid var(--border);
   padding-bottom: 10px;
-}
-
-.instance-info-box {
-  background: rgba(15, 23, 42, 0.55);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  padding: 10px 12px;
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--text-muted);
 }
 
 .modal-actions-split {
@@ -2014,29 +1946,6 @@ select.server-select {
 .auto-restart-pill svg {
   color: #60a5fa;
   flex-shrink: 0;
-}
-
-.auto-restart-section {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 12px;
-  border-radius: var(--radius-sm);
-  background: rgba(15, 23, 42, 0.55);
-  border: 1px solid var(--border);
-}
-
-.auto-restart-section-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.auto-restart-section-header h4 {
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--text);
 }
 
 .auto-restart-toggle {
@@ -2323,39 +2232,6 @@ select.server-select {
 }
 
 /* Additional Power & Backup Button Variants */
-.btn-danger-outline {
-  background: rgba(239, 68, 68, 0.08);
-  border-color: rgba(239, 68, 68, 0.42);
-  color: #fca5a5;
-}
-
-.btn-danger-outline:hover:not(:disabled) {
-  background: rgba(239, 68, 68, 0.22);
-  color: #fee2e2;
-}
-
-.btn-primary-outline {
-  background: rgba(59, 130, 246, 0.1);
-  border-color: rgba(59, 130, 246, 0.45);
-  color: #93c5fd;
-}
-
-.btn-primary-outline:hover:not(:disabled) {
-  background: rgba(59, 130, 246, 0.24);
-  color: #dbeafe;
-}
-
-.btn-info-outline {
-  background: rgba(6, 182, 212, 0.1);
-  border-color: rgba(6, 182, 212, 0.45);
-  color: #67e8f9;
-}
-
-.btn-info-outline:hover:not(:disabled) {
-  background: rgba(6, 182, 212, 0.22);
-  color: #cffafe;
-}
-
 .btn-backup-stop {
   background: rgba(239, 68, 68, 0.16);
   border-color: rgba(239, 68, 68, 0.52);

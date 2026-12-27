@@ -1,4 +1,4 @@
-use anyhow::{Context, Result};
+use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -34,8 +34,20 @@ pub fn read_properties(data_dir: &Path) -> Result<Vec<PropertyEntry>> {
     Ok(entries)
 }
 
+fn validate_property_key(raw_key: &str) -> Result<&str> {
+    let key = raw_key.trim();
+    if key.is_empty() || key.contains(['\r', '\n', '=']) {
+        bail!("Clave de propiedad inválida: '{}'", raw_key.replace(['\r', '\n'], " "));
+    }
+    Ok(key)
+}
+
 /// Updates `server.properties` while preserving all comments, blank lines, and ordering.
 pub fn write_properties(data_dir: &Path, entries: &[PropertyEntry]) -> Result<()> {
+    for entry in entries {
+        validate_property_key(&entry.key)?;
+    }
+
     fs::create_dir_all(data_dir)
         .with_context(|| format!("No se pudo crear {}", data_dir.display()))?;
     let path = data_dir.join("server.properties");
@@ -58,7 +70,11 @@ pub fn write_properties(data_dir: &Path, entries: &[PropertyEntry]) -> Result<()
 pub fn apply_properties_preserving_comments(existing: &str, entries: &[PropertyEntry]) -> String {
     let updates: HashMap<&str, String> = entries
         .iter()
-        .map(|e| (e.key.trim(), e.value.replace(['\r', '\n'], "")))
+        .filter_map(|e| {
+            validate_property_key(&e.key)
+                .ok()
+                .map(|k| (k, e.value.replace(['\r', '\n'], "")))
+        })
         .collect();
 
     let mut written_keys: HashSet<String> = HashSet::new();
@@ -87,8 +103,10 @@ pub fn apply_properties_preserving_comments(existing: &str, entries: &[PropertyE
 
     // Append any new keys that were not present in the original file
     for entry in entries {
-        let key = entry.key.trim();
-        if !key.is_empty() && !written_keys.contains(key) {
+        let Ok(key) = validate_property_key(&entry.key) else {
+            continue;
+        };
+        if !written_keys.contains(key) {
             let clean_val = entry.value.replace(['\r', '\n'], "");
             output_lines.push(format!("{}={}", key, clean_val));
             written_keys.insert(key.to_string());
@@ -128,5 +146,29 @@ mod tests {
         assert!(out.contains("#Minecraft server properties\n#Sat Nov 28 02:00:00 ART 2026\n"));
         assert!(out.contains("motd=Deneb Fabric\n"));
         assert!(out.contains("\n# Gameplay\ndifficulty=hard\nmax-players=20\nnew-key=true\n"));
+    }
+
+    #[test]
+    fn test_rejects_invalid_property_keys() {
+        assert!(validate_property_key("motd").is_ok());
+        assert!(validate_property_key("").is_err());
+        assert!(validate_property_key("bad\nkey").is_err());
+        assert!(validate_property_key("bad\rkey").is_err());
+        assert!(validate_property_key("bad=key").is_err());
+
+        let out = apply_properties_preserving_comments(
+            "motd=Hello\n",
+            &[
+                PropertyEntry {
+                    key: "evil\nkey".into(),
+                    value: "x".into(),
+                },
+                PropertyEntry {
+                    key: "a=b".into(),
+                    value: "y".into(),
+                },
+            ],
+        );
+        assert_eq!(out, "motd=Hello\n");
     }
 }

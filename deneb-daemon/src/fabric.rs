@@ -51,6 +51,7 @@ fn validate_version_segment(s: &str, label: &str) -> Result<String> {
     let trimmed = s.trim();
     if trimmed.is_empty()
         || trimmed.len() > 64
+        || trimmed.contains("..")
         || !trimmed
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '+'))
@@ -220,4 +221,19 @@ pub async fn update_fabric_server(
         jar_name,
         installed: manager.detect_installed_fabric().await,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_validate_version_segment() {
+        assert_eq!(validate_version_segment("1.21.4", "Minecraft").unwrap(), "1.21.4");
+        assert_eq!(validate_version_segment("0.16.10+build.1", "Fabric Loader").unwrap(), "0.16.10+build.1");
+        assert!(validate_version_segment("..", "Minecraft").is_err());
+        assert!(validate_version_segment("1.20..4", "Minecraft").is_err());
+        assert!(validate_version_segment("../secret", "Minecraft").is_err());
+        assert!(validate_version_segment("", "Minecraft").is_err());
+    }
 }

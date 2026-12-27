@@ -49,22 +49,6 @@ if ! command -v cargo >/dev/null 2>&1; then
   exit 1
 fi
 
-calc_70pct_ram() {
-  local mem_kb total_mb seventy rounded
-  mem_kb="$(awk '/^MemTotal:/ {print $2; exit}' /proc/meminfo 2>/dev/null || echo 4194304)"
-  total_mb=$(( mem_kb / 1024 ))
-  seventy=$(( (total_mb * 70) / 100 ))
-  if (( seventy >= 2048 )); then
-    rounded=$(( (seventy / 256) * 256 ))
-  else
-    rounded=2048
-  fi
-  if (( rounded < 2048 )); then
-    rounded=2048
-  fi
-  echo "${rounded}M"
-}
-
 port_in_use_in_configs() {
   local port="$1"
   local cfg_dir="$HOME/.config/deneb-daemon"
@@ -152,7 +136,13 @@ configure_vsftpd_and_sudoers() {
   fi
 
   local desired_root="${server_dir}"
-  if [[ "${NEW_INSTANCE}" == "true" ]] && [[ -f "${vsftpd_conf}" ]] && sudo grep -Eq "^[[:space:]]*local_root=${HOME}[[:space:]]*$" "${vsftpd_conf}"; then
+  local has_extra_instances=false
+  if compgen -G "${HOME}/.config/deneb-daemon/config_*.toml" >/dev/null 2>&1; then
+    has_extra_instances=true
+  fi
+  if [[ "${NEW_INSTANCE}" == "true" ]] || [[ "${has_extra_instances}" == "true" ]]; then
+    desired_root="${HOME}"
+  elif [[ -f "${vsftpd_conf}" ]] && sudo grep -Eq "^[[:space:]]*local_root=${HOME}[[:space:]]*$" "${vsftpd_conf}"; then
     desired_root="${HOME}"
   fi
 
@@ -250,10 +240,11 @@ configure_vsftpd_and_sudoers "${SERVER_DIR}"
 CONFIG_CREATED=false
 if [[ ! -f "${CONFIG_FILE}" ]]; then
   GENERATED_TOKEN="$(generate_token)"
-  AUTO_MEM="$(calc_70pct_ram)"
   FTP_USER="${USER:-minecraft}"
 
-  cat > "${CONFIG_FILE}" <<EOF
+  (
+    umask 077
+    cat > "${CONFIG_FILE}" <<EOF
 # Configuración de deneb-daemon (${INSTANCE_NAME})
 
 [server]
@@ -267,7 +258,7 @@ backups_dir = "${BACKUPS_DIR}"
 java_8_bin = "/opt/temurin-8-jre/bin/java"
 java_17_bin = "/opt/temurin-17-jre/bin/java"
 java_21_bin = "/opt/temurin-21-jre/bin/java"
-memory = "${AUTO_MEM}"
+memory = "auto"
 stop_timeout_secs = 45
 auto_restart_enabled = false
 auto_restart_interval_minutes = 360
@@ -299,6 +290,7 @@ systemctl_bin = "/usr/bin/systemctl"
 ftp_port = 21
 ftp_user = "${FTP_USER}"
 EOF
+  )
   chmod 600 "${CONFIG_FILE}"
   CONFIG_CREATED=true
 else
