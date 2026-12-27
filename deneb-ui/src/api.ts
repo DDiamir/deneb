@@ -253,9 +253,13 @@ export class DaemonClient {
     this.token = token;
   }
 
-  public getWsUrl(): string {
+  createWsTicket(): Promise<{ ticket: string; expires_in_secs: number }> {
+    return this.request("/api/ws-ticket", { method: "POST" });
+  }
+
+  public getWsUrl(ticket: string): string {
     const wsBase = this.baseUrl.replace(/^http:\/\//i, "ws://").replace(/^https:\/\//i, "wss://");
-    return `${wsBase}/ws?token=${encodeURIComponent(this.token)}`;
+    return `${wsBase}/ws?ticket=${encodeURIComponent(ticket)}`;
   }
 
   private async request<T>(path: string, init: RequestInit = {}): Promise<T> {

@@ -6,7 +6,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use sysinfo::{Disks, Pid, ProcessesToUpdate, System};
+use sysinfo::{CpuRefreshKind, Disks, MemoryRefreshKind, Pid, ProcessesToUpdate, RefreshKind, System};
 
 const STORAGE_REFRESH_INTERVAL: Duration = Duration::from_secs(30);
 
@@ -151,9 +151,9 @@ pub fn compute_host_disk_usage(disks: &[DiskEntry], target_path: &Path) -> (u64,
     }
 }
 
-fn collect_storage_metrics(data_dir: &Path) -> (u64, u64, u64) {
+fn collect_storage_metrics(disks: &mut Disks, data_dir: &Path) -> (u64, u64, u64) {
     let instance_disk_bytes = calculate_dir_size_bytes(data_dir);
-    let disks = Disks::new_with_refreshed_list();
+    disks.refresh(true);
     let entries: Vec<DiskEntry> = disks
         .list()
         .iter()
@@ -177,9 +177,18 @@ fn collect_storage_metrics(data_dir: &Path) -> (u64, u64, u64) {
 
 pub fn spawn_monitor_task(manager: Arc<ServerManager>) {
     tokio::spawn(async move {
-        let mut sys = System::new_all();
+        let mut sys = System::new_with_specifics(
+            RefreshKind::nothing()
+                .with_cpu(CpuRefreshKind::everything())
+                .with_memory(MemoryRefreshKind::everything()),
+        );
         sys.refresh_cpu_usage();
         sys.refresh_memory();
+
+        let mut disks_slot: Option<Disks> = Some(Disks::new_with_refreshed_list());
+        let mut pending_storage: Option<
+            tokio::task::JoinHandle<(Disks, PathBuf, (u64, u64, u64))>,
+        > = None;
 
         let mut cached_storage: (u64, u64, u64) = (0, 0, 0);
         let mut last_storage_refresh: Option<Instant> = None;
@@ -192,20 +201,38 @@ pub fn spawn_monitor_task(manager: Arc<ServerManager>) {
             sys.refresh_cpu_usage();
             sys.refresh_memory();
 
+            if pending_storage
+                .as_ref()
+                .is_some_and(|handle| handle.is_finished())
+            {
+                if let Some(handle) = pending_storage.take() {
+                    match handle.await {
+                        Ok((disks, scanned_dir, measured)) => {
+                            disks_slot = Some(disks);
+                            cached_storage = measured;
+                            last_storage_refresh = Some(Instant::now());
+                            last_data_dir = Some(scanned_dir);
+                        }
+                        Err(_) => {
+                            disks_slot = Some(Disks::new_with_refreshed_list());
+                        }
+                    }
+                }
+            }
+
             let data_dir = manager.data_dir().await;
             let should_refresh_storage = last_storage_refresh
                 .map(|t| t.elapsed() >= STORAGE_REFRESH_INTERVAL)
                 .unwrap_or(true)
                 || last_data_dir.as_ref() != Some(&data_dir);
 
-            if should_refresh_storage {
-                let dir_clone = data_dir.clone();
-                if let Ok(measured) =
-                    tokio::task::spawn_blocking(move || collect_storage_metrics(&dir_clone)).await
-                {
-                    cached_storage = measured;
-                    last_storage_refresh = Some(Instant::now());
-                    last_data_dir = Some(data_dir);
+            if should_refresh_storage && pending_storage.is_none() {
+                if let Some(mut disks) = disks_slot.take() {
+                    let dir_clone = data_dir.clone();
+                    pending_storage = Some(tokio::task::spawn_blocking(move || {
+                        let measured = collect_storage_metrics(&mut disks, &dir_clone);
+                        (disks, dir_clone, measured)
+                    }));
                 }
             }
 

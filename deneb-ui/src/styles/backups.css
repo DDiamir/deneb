@@ -1,0 +1,418 @@
+/* Scheduled Auto-Restart UI */
+.auto-restart-pill {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 0;
+  font-size: 11.5px;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: #cbd5e1;
+  background: rgba(59, 130, 246, 0.12);
+  border: 1px solid rgba(59, 130, 246, 0.32);
+  white-space: nowrap;
+}
+
+.auto-restart-pill svg {
+  color: #60a5fa;
+  flex-shrink: 0;
+}
+
+.auto-restart-toggle {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.auto-restart-backup-check {
+  margin-top: 2px;
+  color: var(--text);
+}
+
+/* Backup & Auto-Restart Two-Column Tab + Interactive Analog Clock */
+.backup-autorestart-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  align-items: stretch;
+}
+
+@media (max-width: 960px) {
+  .backup-autorestart-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.auto-restart-panel-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.backups-panel-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 14px;
+}
+
+.auto-restart-header-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.backup-actions-block {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.backup-section-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.backup-actions-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@media (max-width: 640px) {
+  .backup-actions-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.backup-retention-block {
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+
+.backup-retention-save-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.backup-existing-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+  flex: 1;
+  min-height: 0;
+}
+
+.backups-readonly-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow-y: auto;
+  max-height: 220px;
+}
+
+.backup-readonly-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 9px 11px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  cursor: default;
+}
+
+.backup-readonly-row.backup-row-latest {
+  border-color: rgba(16, 185, 129, 0.4);
+  background: rgba(16, 185, 129, 0.06);
+}
+
+.analog-clock-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 0 2px;
+}
+
+.analog-clock {
+  width: 240px;
+  height: 240px;
+  border-radius: 50%;
+  position: relative;
+  background: radial-gradient(circle at center, #111827 0%, #0b1120 72%, #070b14 100%);
+  border: 2px solid var(--border-strong);
+  box-shadow: inset 0 0 24px rgba(0, 0, 0, 0.55);
+  user-select: none;
+  touch-action: none;
+  cursor: pointer;
+}
+
+.analog-clock:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 3px;
+}
+
+.analog-clock.disabled {
+  opacity: 0.42;
+  pointer-events: none;
+  cursor: not-allowed;
+}
+
+.clock-dial {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+.clock-hand {
+  position: absolute;
+  left: 50%;
+  bottom: 50%;
+  width: 3px;
+  height: 68px;
+  margin-left: -1.5px;
+  transform-origin: bottom center;
+  background: var(--primary);
+  border-radius: 0;
+  transition: transform 0.14s ease-out;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.clock-hand::after {
+  content: "";
+  position: absolute;
+  top: -4px;
+  left: 50%;
+  width: 8px;
+  height: 8px;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  background: #93c5fd;
+}
+
+.analog-clock.dragging .clock-hand {
+  transition: none;
+}
+
+.clock-center-dot {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 12px;
+  height: 12px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: var(--primary);
+  border: 2px solid #dbeafe;
+  pointer-events: none;
+  z-index: 3;
+}
+
+.clock-number {
+  position: absolute;
+  width: 32px;
+  height: 32px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 600;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  z-index: 4;
+  transition: background 0.12s, color 0.12s, border-color 0.12s;
+}
+
+.clock-number:hover {
+  background: rgba(59, 130, 246, 0.16);
+  color: var(--text);
+}
+
+.clock-number.active {
+  background: var(--primary);
+  border-color: #93c5fd;
+  color: #ffffff;
+  font-weight: 700;
+  box-shadow: 0 0 12px rgba(59, 130, 246, 0.45);
+}
+
+.clock-readout {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.clock-hint {
+  text-align: center;
+}
+
+.auto-restart-info-box {
+  padding: 12px;
+  border-radius: var(--radius-sm);
+  background: rgba(15, 23, 42, 0.55);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.auto-restart-next-detail {
+  font-size: 12px;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: #93c5fd;
+}
+
+.auto-restart-save-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.backups-usage-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 0;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #cbd5e1;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid var(--border-strong);
+  white-space: nowrap;
+}
+
+/* Additional Power & Backup Button Variants */
+.btn-backup-stop {
+  background: rgba(239, 68, 68, 0.16);
+  border-color: rgba(239, 68, 68, 0.52);
+  color: #fca5a5;
+}
+
+.btn-backup-stop:hover:not(:disabled) {
+  background: rgba(239, 68, 68, 0.27);
+  border-color: #f87171;
+  color: #fee2e2;
+  filter: brightness(1.06);
+}
+
+.btn-backup-restart {
+  background: rgba(59, 130, 246, 0.16);
+  border-color: rgba(59, 130, 246, 0.52);
+  color: #93c5fd;
+}
+
+.btn-backup-restart:hover:not(:disabled) {
+  background: rgba(59, 130, 246, 0.27);
+  border-color: #60a5fa;
+  color: #dbeafe;
+  filter: brightness(1.06);
+}
+
+.btn-backup-restore {
+  background: rgba(6, 182, 212, 0.16);
+  border-color: rgba(6, 182, 212, 0.52);
+  color: #67e8f9;
+}
+
+.btn-backup-restore:hover:not(:disabled) {
+  background: rgba(6, 182, 212, 0.27);
+  border-color: #22d3ee;
+  color: #cffafe;
+  filter: brightness(1.06);
+}
+
+/* Backups List Modal */
+.backups-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.backup-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+}
+
+.backup-row-latest {
+  border-color: rgba(16, 185, 129, 0.45);
+  background: rgba(16, 185, 129, 0.06);
+}
+
+.backup-info {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.backup-title-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.backup-filename {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 12.5px;
+  color: var(--text);
+  word-break: break-all;
+}
+
+.backup-latest-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 0;
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  background: var(--success-bg);
+  color: #34d399;
+  border: 1px solid rgba(16, 185, 129, 0.4);
+}
+
+.backup-meta {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.backup-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+

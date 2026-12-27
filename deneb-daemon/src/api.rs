@@ -26,6 +26,7 @@ pub type AppState = Arc<ServerManager>;
 pub fn build_router(state: AppState) -> Router {
     let protected_api = Router::new()
         .route("/status", get(get_status))
+        .route("/ws-ticket", post(create_ws_ticket))
         .route("/config", get(get_config).put(put_config))
         .route("/instances", post(create_instance))
         .route("/eula/accept", post(accept_eula))
@@ -468,9 +469,17 @@ async fn update_fabric(
     }
 }
 
+async fn create_ws_ticket(State(state): State<AppState>) -> impl IntoResponse {
+    let (ticket, expires_in_secs) = state.issue_ws_ticket().await;
+    Json(json!({
+        "ticket": ticket,
+        "expires_in_secs": expires_in_secs,
+    }))
+}
+
 #[derive(Deserialize)]
 struct WsQuery {
-    token: Option<String>,
+    ticket: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -485,21 +494,19 @@ async fn ws_handler(
     headers: HeaderMap,
     State(state): State<AppState>,
 ) -> Response {
-    let token = query
-        .token
-        .or_else(|| {
-            headers
-                .get("X-Auth-Token")
-                .and_then(|v| v.to_str().ok())
-                .map(String::from)
-        })
-        .unwrap_or_default();
+    let authorized = if let Some(ticket) = query.ticket.as_deref() {
+        state.consume_ws_ticket(ticket).await
+    } else if let Some(header_token) = headers.get("X-Auth-Token").and_then(|v| v.to_str().ok()) {
+        let expected = state.auth_token().await;
+        verify_token(&expected, header_token)
+    } else {
+        false
+    };
 
-    let expected = state.auth_token().await;
-    if !verify_token(&expected, &token) {
+    if !authorized {
         return (
             StatusCode::UNAUTHORIZED,
-            Json(json!({ "error": "Token WebSocket inválido" })),
+            Json(json!({ "error": "Ticket o token WebSocket inválido o expirado" })),
         )
             .into_response();
     }

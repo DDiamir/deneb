@@ -51,7 +51,12 @@ Deneb/
 │       ├── ftp.rs
 │       ├── instances.rs
 │       ├── main.rs
-│       ├── minecraft.rs
+│       ├── minecraft/
+│       │   ├── auto_restart.rs
+│       │   ├── fabric_detect.rs
+│       │   ├── lifecycle.rs
+│       │   ├── mod.rs
+│       │   └── parser.rs
 │       ├── models.rs
 │       ├── mods.rs
 │       ├── monitor.rs
@@ -70,10 +75,29 @@ Deneb/
 │   │   └── icons/*.svg
 │   ├── src/
 │   │   ├── api.ts
+│   │   ├── backups.ts
+│   │   ├── console.ts
+│   │   ├── fabric.ts
+│   │   ├── history.ts
 │   │   ├── icons.ts
 │   │   ├── main.ts
+│   │   ├── mods.ts
+│   │   ├── overview.ts
+│   │   ├── players.ts
+│   │   ├── settings.ts
+│   │   ├── state.ts
 │   │   ├── styles.css
-│   │   └── types.ts
+│   │   ├── styles/
+│   │   │   ├── backups.css
+│   │   │   ├── base.css
+│   │   │   ├── console.css
+│   │   │   ├── controls.css
+│   │   │   ├── layout.css
+│   │   │   ├── modals.css
+│   │   │   ├── overview-history.css
+│   │   │   └── views.css
+│   │   ├── types.ts
+│   │   └── ui.ts
 │   └── src-tauri/
 │       ├── Cargo.lock
 │       ├── Cargo.toml
@@ -115,10 +139,10 @@ Deneb/
 - `src/models.rs`: Modelos serializables REST y WebSocket (`ServerStatus`, `ConsoleLine`, `MetricsSnapshot`, `InstalledFabricInfo`, `FtpInfo`, `BackupItem`, `BackupsListResponse`, `StatusResponse`, `DaemonConfigResponse`, `UpdateDaemonConfigRequest`, `CreateInstanceResponse`, `WsEvent`).
 - `src/api.rs`: Router Axum, middleware `X-Auth-Token`, handlers REST `/api/*` (incluidos `/api/health`, `/api/status`, `/api/config`, `/api/instances`, `/api/eula/accept`, `/api/server/{stop-backup,restart-backup}`, `/api/backups*`) y WebSocket `/ws`.
 - `src/instances.rs`: Aprovisionamiento automático de nuevas instancias aisladas (`create_new_instance`): detecta el siguiente índice libre `N >= 2` escaneando `~/.config/deneb-daemon/config*.toml` y probando disponibilidad TCP del puerto `8765 + N - 1`, crea `~/deneb_N/{server,server/mods,backups}`, genera un `auth_token` aleatorio, escribe atómicamente (`0600`) `config_N.toml` heredando rutas Java y `ftp_user`, crea y habilita la unidad `systemd` de usuario `deneb-daemon-N.service` (con rollback si falla), y verifica `/api/health` en `127.0.0.1:<port>`.
-- `src/backups.rs`: Motor de copias de seguridad `.tar.gz` en `backups_dir`: formato estricto `Backup_<Día>_<MesInglés>_<Año>_<HH-MM>.tar.gz`, empaquetado exclusivo de `mods/`, `world/`, `usercache.json`, `ops.json`, `server.properties`, `whitelist.json` (omitiendo ausentes), retención configurable mediante `max_backups` (`enforce_retention_limit`), listado ordenado del más reciente al más antiguo (`is_latest`), validación anti-traversal previa a restauración (`restore_backup_sync`), eliminación manual y persistencia del bloqueo post-restauración (`.restore_lock`).
-- `src/minecraft.rs`: `ServerManager` (`RwLock<AppConfig>`, `RwLock<RuntimeState>`, `RwLock<bool>` para `ftp_available`, `Notify` para `auto_restart_notify`); detección del JAR Fabric, selección y validación en disco de Temurin 8/17/21, filtrado de flags JVM compatible con Java 8 (`filter_jvm_args_for_java`), lanzamiento de Java (`-Xms2G -Xmx<límite>` sin `-XX:+AlwaysPreTouch`), buffer circular de 500 líneas, parseo de logs/jugadores, `save-all` → `stop`, `stop_server_with_backup`, `restart_server_with_backup`, `list_backups`, `restore_backup` (bloqueado tras restaurar hasta nuevo `Online`), `delete_backup`, gestión de `eula.txt`, actualización de `config.toml` con poda inmediata al reducir `max_backups`, planificador `spawn_auto_restart_task` (solo en `ONLINE`, cuenta regresiva por `say` a 1 min, 30 s, 15 s y 5..1 s, `save-all` + reinicio con backup opcional si `auto_restart_backup = true`) y Modo Mantenimiento FTP aislado por instancia.
+- `src/backups.rs`: Motor de copias de seguridad `.tar.gz` en `backups_dir`: formato `Backup_<Día>_<MesInglés>_<Año>_<HH-MM>.tar.gz` (sufijos incrementales `_2`, `_3`, … ante colisiones en el mismo minuto), empaquetado exclusivo de `mods/`, `world/`, `usercache.json`, `ops.json`, `server.properties`, `whitelist.json` (omitiendo ausentes), retención configurable mediante `max_backups` (`enforce_retention_limit`), listado ordenado del más reciente al más antiguo (`is_latest`), restauración segura con *staging* + *swap* y rollback dentro de `data_dir` previa validación anti-traversal (`restore_backup_sync`), eliminación manual y persistencia del bloqueo post-restauración (`.restore_lock`).
+- `src/minecraft/`: Módulo dividido por responsabilidad manteniendo intacta la API interna: `mod.rs` (`ServerManager`, `RuntimeState`, tickets WS efímeros de un solo uso `issue_ws_ticket`/`consume_ws_ticket`, config/estado/`broadcast_status`), `lifecycle.rs` (`start`/`stop`/`restart`, backups, comandos y Modo Mantenimiento FTP), `auto_restart.rs` (`spawn_auto_restart_task`, cuenta regresiva por `say` y reinicio programado con backup opcional), `parser.rs` (buffer circular de 500 líneas, detección de nivel y parseo de jugadores) y `fabric_detect.rs` (detección JAR Fabric, EULA, selección y filtrado JVM para Temurin 8/17/21).
 - `src/ftp.rs`: `check_ftp_available` (verifica unidad/binario de `vsftpd` y permisos `sudo -n -l` sin efectos secundarios), `start_ftp` y `stop_ftp`.
-- `src/monitor.rs`: Tarea `tokio` cada 2 s con `sysinfo` que recopila CPU % del host, RAM total/usada del host, RAM RSS del PID Java, uptime y (en caché cada 30 s vía `spawn_blocking`) el tamaño total de `data_dir` y el espacio ocupado/total del disco del host.
+- `src/monitor.rs`: Tarea `tokio` cada 2 s con `System::new_with_specifics(...)` y reutilización de `Disks` que recopila CPU % del host, RAM total/usada del host, RAM RSS del PID Java y uptime; ejecuta en segundo plano (cada 30 s, sin bloquear el tick de 2 s) el cálculo del tamaño de `data_dir` y el espacio ocupado/total del disco del host.
 - `src/players.rs`: Lectura de `whitelist.json` y `ops.json`, validación estricta de nombres de jugador y ejecución de `kick`, `whitelist add/remove` y `op/deop`.
 - `src/properties.rs`: Lectura (devolviendo `[]` si el archivo aún no existe) y escritura atómica de `server.properties` preservando comentarios, líneas en blanco y orden original.
 - `src/mods.rs`: Listado y activación/desactivación (`.jar` ↔ `.jar.disabled`) de mods en `mods/` con protección contra path traversal (la carga/eliminación de archivos se gestiona vía Modo Mantenimiento FTP).
@@ -132,10 +156,12 @@ Deneb/
 - `public/icons/*.svg`: Conjunto exacto de 18 iconos SVG personalizados (`server-start`, `server-stop`, `server-restart`, `stop-backup`, `restart-backup`, `restore-backup`, `server-add`, `connection-refresh`, `settings-gear`, `maintenance-wrench`, `auto-restart-clock`, `tab-console`, `tab-players`, `tab-mods`, `tab-fabric`, `backup-delete`, `modal-close`, `warning`).
 - `index.html`: Maquetación en **inglés** con navegación en dos niveles: barra lateral global (marca Deneb, lista de instancias, `Add Server` y `Settings`) + workspace por instancia con cabecera (`Copy Address`, estado, conexión), barra de control separada (**Power**: `Start`, `Stop`, `Restart` | **Transfer**: `Maintenance Mode (FTP)` / `Close Maintenance Mode (FTP)`), banner de servidor vacío, banner FTP dinámico, **7 pestañas** (`Overview` con 4 métricas con barras finas, resumen de instancia y `World Controls` colapsables por defecto; `Console` con filtros `INFO`/`WARN`/`ERROR`, `Hide Console Noise`, búsqueda con regex `/.../`, barra compacta de anuncios `say`/`tellraw` y consola `#000000` con placeholder `Enter a command...`; `Players` con filtro en vivo y sin nombres de archivo internos; `Mods & Config` simplificado sin subida/borrado directo; `Fabric Versions`; `Backup & Auto-Restart` en 2 columnas equilibradas; y `History` local con filtros por texto/categoría y exportación JSON/CSV), modal `#backups-modal`, modal de advertencia de 5 s y modal `Settings` / `Add Server` (con valores por defecto y opciones avanzadas plegables).
 - `src/types.ts`: Interfaces TypeScript espejo de los modelos JSON del daemon y de Tauri (`ServerProfile`, `AppSettings`, `EndpointProbeResult`, `BackupItem`, `BackupsListResponse`, `StatusResponse`, `DaemonConfigResponse`, `CreateInstanceResponse`, `WsEvent`, etc.) más los tipos locales de auditoría en cliente (`HistoryCategory`, `HistoryOutcome`, `HistoryEntry`).
-- `src/api.ts`: `normalizeEndpointUrl`, `extractEndpointHost`, `replaceEndpointPort`, carga/guardado y migración v1→v2 de `AppSettings`, `detectBestEndpoint` y `DaemonClient` para todos los endpoints REST (incluidos `/api/instances`, `stop-backup`, `restart-backup` y `/api/backups*`).
+- `src/api.ts`: `normalizeEndpointUrl`, `extractEndpointHost`, `replaceEndpointPort`, carga/guardado y migración v1→v2 de `AppSettings`, `detectBestEndpoint` y `DaemonClient` para todos los endpoints REST (incluidos `/api/ws-ticket`, `/api/instances`, `stop-backup`, `restart-backup` y `/api/backups*`) más `getWsUrl(ticket)`.
 - `src/icons.ts`: Cargador tipado con caché (`IconName`, `hydrateIcons`, `createIcon`) que inyecta los 18 SVG de `public/icons/*.svg` como `<svg>` inline heredando `currentColor` y opacidad de `:disabled`.
-- `src/main.ts`: Estado global multi-servidor y textos de UI en inglés, hidratación de iconos, barra lateral de perfiles, `Copy Address` (`host:port`), `Overview` con métricas y `World Controls` colapsables (vía `POST /api/server/command`), filtros de consola en cliente (`INFO`/`WARN`/`ERROR`, `Hide Console Noise`, regex segura `/.../`), barra de anuncios `say`/`tellraw`, vista `History` persistida localmente en `localStorage` (`deneb_ui_history_v1`, exportable en JSON/CSV; sin endpoint de auditoría en daemon), modal **Add Server** dual (**New Instance (Same Server PC)** con deduplicación por host, defaults seguros y opciones avanzadas plegables, y **External Server PC**), flujo guiado (sin JAR, EULA en un clic, `ftp_available`), controles de energía separados del toggle **Maintenance Mode (FTP)** / **Close Maintenance Mode (FTP)**, pestaña `Backup & Auto-Restart` (reloj analógico circular `1`–`12h` con advertencia de 5 s, acciones de backup, `Max backups` y lista de solo lectura), modal `#backups-modal`, WebSocket con reconexión, filtro de jugadores + whitelist/ops, `Mods Manager` alfabético, `server.properties`, actualizador Fabric y editor `Settings → Server (Daemon)`.
-- `src/styles.css`: Tema oscuro minimalista de geometría recta (`border-radius: 0` en todos los recuadros, tarjetas, botones, inputs, selects, checkboxes, modales, badges y scrollbars, conservando `50%` únicamente en el dial del reloj analógico y los puntos indicadores de estado; `@font-face` locales hacia `/fonts/*.woff2` para `Space Grotesk` (`--font-sans`) y `JetBrains Mono` (`--font-mono` + `tabular-nums`), layout de 2 niveles `.global-sidebar` + `.workspace-shell` con breakpoint responsivo, disciplina de color reservando el acento para estado activo y acción principal, fondo opaco `/space-bg.jpg` en `.modal-backdrop-first-run`, fondo `#000000` para `#console-output`, reglas explícitas de `<select>`/`<option>` para WebKitGTK en Linux).
+- `src/state.ts` / `src/ui.ts`: Estado global compartido (`AppState`, `state`, constantes, `getActiveProfile`) y utilidades DOM/formato/modales/callbacks (`$`, `showToast`, formateadores, `askConfirm`, `runApiAction`, `registerStatusRenderer`, `registerRefreshAll`).
+- `src/overview.ts` / `src/console.ts` / `src/players.ts` / `src/mods.ts` / `src/fabric.ts` / `src/backups.ts` / `src/history.ts` / `src/settings.ts`: Módulos por vista y responsabilidad (resumen + energía/FTP/World Controls, consola con filtros/regex/anuncios, jugadores + whitelist/ops, mods alfabéticos + `server.properties`, actualizador Fabric, reloj analógico `1`–`12h` + backups/advertencia 5 s, historial local JSON/CSV, y selector/modal de configuración y creación de instancias).
+- `src/main.ts`: Orquestador ligero (cambio de pestañas, reconexión con backoff exponencial y `connectSeq`, handshake WebSocket con ticket efímero vía `POST /api/ws-ticket`, sincronización de eventos y `bootstrap`).
+- `src/styles.css` + `src/styles/*.css`: Tema oscuro minimalista de geometría recta dividido en 8 hojas modulares importadas en orden estricto (`base`, `layout`, `controls`, `console`, `views`, `modals`, `backups`, `overview-history`).
 - `src-tauri/Cargo.toml` / `Cargo.lock` / `build.rs` / `capabilities/default.json` / `tauri.conf.json`: Configuración del contenedor nativo Tauri v2 (`com.deneb.manager`, ventana `Deneb` e iconos de escritorio).
 - `src-tauri/src/lib.rs`: Comandos Tauri `get_settings` (con migración automática legacy), `save_settings` (`0600`) y `detect_best_endpoint` (normalización + ping paralelo 800 ms devolviendo capacidades y RAM del host).
 - `src-tauri/src/main.rs`: Punto de entrada del binario nativo que delega en `deneb_ui_lib::run()`.
@@ -152,7 +178,7 @@ Deneb/
 ### Autenticación
 - **HTTP REST:** Todos los endpoints bajo `/api/*` (salvo `/api/health`) exigen el header `X-Auth-Token: <auth_token>`; si falta o no coincide, devuelven `401 Unauthorized`.
 - **`GET /api/health`:** Público para descubrimiento rápido; sin token válido devuelve únicamente `ok`, `service` y `auth_ok: false`. Cuando `auth_ok` es `true`, añade `version`, `status`, `total_ram_mb`, `server_jar_present`, `eula_accepted`, `ftp_available` y `data_dir`.
-- **WebSocket (`/ws`):** Requiere `?token=<auth_token>` (o header `X-Auth-Token`).
+- **WebSocket (`/ws`):** Handshake mediante ticket efímero de un solo uso `?ticket=<ticket>` emitido por `POST /api/ws-ticket` (TTL 25 s; también admite header `X-Auth-Token` para clientes no navegador).
 
 ### Endpoints REST (`deneb-daemon/src/api.rs`)
 
@@ -160,6 +186,7 @@ Deneb/
 | --- | --- | --- |
 | `GET` | `/api/health` | Health check rápido (ping principal/secundario), validación de token (`auth_ok`), RAM total y capacidades. |
 | `GET` | `/api/status` | Estado completo (`status`, `installed_fabric`, `metrics`, `online_players`, `ftp`, `memory`, `total_ram_mb`, `server_jar_present`, `eula_accepted`, `ftp_available`, `data_dir`, `auto_restart_enabled`, `auto_restart_interval_minutes`, `auto_restart_backup`, `max_backups`, `next_auto_restart_at`, `restore_locked`). |
+| `POST` | `/api/ws-ticket` | Emite un ticket aleatorio efímero de un solo uso (`{ "ticket", "expires_in_secs": 25 }`) para abrir `/ws?ticket=<ticket>` sin exponer `auth_token` en la URL. |
 | `GET` | `/api/config` | Lee configuración editable (`memory`, `effective_memory`, `total_ram_mb`, `data_dir`, `backups_dir`, `java_8_bin`, `java_17_bin`, `java_21_bin`, `ftp_user`, `auto_restart_enabled`, `auto_restart_interval_minutes`, `auto_restart_backup`, `max_backups`) sin exponer `auth_token`. |
 | `PUT` | `/api/config` | Valida y persiste atómicamente (`0600`) los campos anteriores en el `config*.toml` activo sin tocar `auth_token` ni el puerto; reprograma al instante el reinicio automático y aplica limpieza inmediata de backups antiguos si se redujo `max_backups`. |
 | `POST` | `/api/instances` | Crea automáticamente la siguiente instancia aislada (`N >= 2`, puerto `8765 + N - 1`, `~/deneb_N/{server,backups}`, `config_N.toml` `0600` y unidad `systemd` de usuario `deneb-daemon-N.service`), verifica `/api/health` y devuelve `{instance_number, port, auth_token, data_dir, backups_dir}`. |
@@ -187,7 +214,7 @@ Deneb/
 | `GET` | `/api/fabric/versions` | Consulta `meta.fabricmc.net` y devuelve `{installed, game, loader, installer}`. |
 | `POST` | `/api/fabric/update` | Requiere `OFFLINE`; descarga y reemplaza el JAR Fabric desde `meta.fabricmc.net`. Body: `{"mc_version", "loader_version", "installer_version?"}`. |
 
-### Protocolo WebSocket (`/ws?token=...`)
+### Protocolo WebSocket (`/ws?ticket=...`)
 - **Estados (`ServerStatus`):** `"OFFLINE"` | `"STARTING"` | `"ONLINE"` | `"STOPPING"` | `"MAINTENANCE_FTP"`.
 - **Eventos Servidor → Cliente (`WsEvent`, campo `"type"`):**
   - `init`: estado inicial completo (`status`, `installed_fabric`, `metrics`, `online_players`, `ftp`, `memory`, `total_ram_mb`, `server_jar_present`, `eula_accepted`, `ftp_available`, `data_dir`, `auto_restart_enabled`, `auto_restart_interval_minutes`, `auto_restart_backup`, `max_backups`, `next_auto_restart_at`, `restore_locked`, `console_history` de hasta 500 líneas).

@@ -48,6 +48,25 @@ pub fn format_backup_filename(dt: DateTime<Local>) -> String {
     )
 }
 
+/// Resolves a unique backup filename in `backups_dir`, adding incremental suffixes
+/// (`_2`, `_3`, ...) if another archive already exists for the same minute.
+pub fn resolve_unique_backup_filename(backups_dir: &Path, dt: DateTime<Local>) -> String {
+    let base_full = format_backup_filename(dt);
+    if !backups_dir.join(&base_full).exists() {
+        return base_full;
+    }
+
+    let stem = base_full.strip_suffix(".tar.gz").unwrap_or(&base_full);
+    let mut suffix: u32 = 2;
+    loop {
+        let candidate = format!("{}_{}.tar.gz", stem, suffix);
+        if !backups_dir.join(&candidate).exists() {
+            return candidate;
+        }
+        suffix = suffix.saturating_add(1);
+    }
+}
+
 pub fn validate_backup_filename(filename: &str) -> Result<String> {
     let trimmed = filename.trim();
     if trimmed.is_empty()
@@ -167,7 +186,7 @@ pub fn create_backup_sync(
     fs::create_dir_all(backups_dir)
         .with_context(|| format!("No se pudo crear {}", backups_dir.display()))?;
 
-    let filename = format_backup_filename(Local::now());
+    let filename = resolve_unique_backup_filename(backups_dir, Local::now());
     let tmp_path = backups_dir.join(".backup-in-progress.tar.gz.tmp");
     if tmp_path.exists() {
         let _ = fs::remove_file(&tmp_path);
@@ -265,8 +284,27 @@ fn validate_archive_entry_path(raw_path: &Path, entry_type: EntryType) -> Result
     Ok(rel)
 }
 
-/// Validates and restores a `.tar.gz` backup into `data_dir`, replacing the backed-up
-/// server directories/files and setting the post-restore lock in `backups_dir`.
+fn unique_restore_temp_name(prefix: &str) -> String {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    format!(".deneb-restore-{}-{}-{}", prefix, std::process::id(), nanos)
+}
+
+fn remove_path_if_exists(path: &Path) {
+    if !path.exists() {
+        return;
+    }
+    if path.is_dir() {
+        let _ = fs::remove_dir_all(path);
+    } else {
+        let _ = fs::remove_file(path);
+    }
+}
+
+/// Validates and restores a `.tar.gz` backup into `data_dir` using a staging directory
+/// and rollback swap so partial extraction failures leave the previous server state intact.
 pub fn restore_backup_sync(data_dir: &Path, backups_dir: &Path, filename: &str) -> Result<()> {
     let clean_name = validate_backup_filename(filename)?;
     let archive_path = backups_dir.join(&clean_name);
@@ -291,36 +329,24 @@ pub fn restore_backup_sync(data_dir: &Path, backups_dir: &Path, filename: &str) 
     fs::create_dir_all(data_dir)
         .with_context(|| format!("No se pudo crear {}", data_dir.display()))?;
 
-    // Remove existing backed-up targets so deleted mods/world chunks do not linger
-    for dir_name in BACKUP_DIRS {
-        let target = data_dir.join(dir_name);
-        if target.exists() {
-            fs::remove_dir_all(&target).with_context(|| {
-                format!("No se pudo limpiar directorio previo {}", target.display())
-            })?;
-        }
-    }
-    for file_name in BACKUP_FILES {
-        let target = data_dir.join(file_name);
-        if target.exists() {
-            fs::remove_file(&target).with_context(|| {
-                format!("No se pudo eliminar archivo previo {}", target.display())
-            })?;
-        }
-    }
+    let staging_dir = data_dir.join(unique_restore_temp_name("staging"));
+    let rollback_dir = data_dir.join(unique_restore_temp_name("prev"));
 
-    // Pass 2: Extract validated entries into data_dir
-    {
+    fs::create_dir_all(&staging_dir)
+        .with_context(|| format!("No se pudo crear staging {}", staging_dir.display()))?;
+
+    // Pass 2: Extract validated archive completely inside staging_dir
+    let extract_res: Result<()> = (|| {
         let file = File::open(&archive_path)
             .with_context(|| format!("No se pudo abrir {}", archive_path.display()))?;
         let dec = GzDecoder::new(file);
         let mut archive = Archive::new(dec);
         for entry in archive.entries()? {
-            let mut entry = entry?;
+            let mut entry = entry.context("Entrada corrupta dentro del backup .tar.gz")?;
             let entry_type = entry.header().entry_type();
             let raw_path = entry.path()?.into_owned();
             let rel_path = validate_archive_entry_path(&raw_path, entry_type)?;
-            let dst = data_dir.join(&rel_path);
+            let dst = staging_dir.join(&rel_path);
 
             if entry_type.is_dir() {
                 fs::create_dir_all(&dst)
@@ -337,12 +363,87 @@ pub fn restore_backup_sync(data_dir: &Path, backups_dir: &Path, filename: &str) 
                     .with_context(|| format!("Error escribiendo {}", dst.display()))?;
             }
         }
+        Ok(())
+    })();
+
+    if let Err(err) = extract_res {
+        remove_path_if_exists(&staging_dir);
+        return Err(err);
+    }
+
+    // Pass 3: Safe swap inside data_dir with rollback on rename failure
+    if let Err(err) = fs::create_dir_all(&rollback_dir) {
+        remove_path_if_exists(&staging_dir);
+        return Err(err)
+            .with_context(|| format!("No se pudo crear respaldo temporal {}", rollback_dir.display()));
+    }
+
+    let targets: Vec<&str> = BACKUP_DIRS
+        .iter()
+        .chain(BACKUP_FILES.iter())
+        .copied()
+        .collect();
+
+    let mut backed_up: Vec<&str> = Vec::new();
+    for name in &targets {
+        let current = data_dir.join(name);
+        if current.exists() {
+            let saved = rollback_dir.join(name);
+            if let Err(err) = fs::rename(&current, &saved) {
+                for prev in backed_up.iter().rev() {
+                    let _ = fs::rename(rollback_dir.join(prev), data_dir.join(prev));
+                }
+                remove_path_if_exists(&rollback_dir);
+                remove_path_if_exists(&staging_dir);
+                return Err(err).with_context(|| {
+                    format!(
+                        "No se pudo mover '{}' a respaldo temporal durante la restauración",
+                        current.display()
+                    )
+                });
+            }
+            backed_up.push(name);
+        }
+    }
+
+    let mut placed: Vec<&str> = Vec::new();
+    for name in &targets {
+        let staged = staging_dir.join(name);
+        if staged.exists() {
+            let dest = data_dir.join(name);
+            if let Err(err) = fs::rename(&staged, &dest) {
+                for new_name in placed.iter().rev() {
+                    remove_path_if_exists(&data_dir.join(new_name));
+                }
+                for prev in backed_up.iter().rev() {
+                    let _ = fs::rename(rollback_dir.join(prev), data_dir.join(prev));
+                }
+                remove_path_if_exists(&rollback_dir);
+                remove_path_if_exists(&staging_dir);
+                return Err(err).with_context(|| {
+                    format!("No se pudo activar '{}' desde staging", dest.display())
+                });
+            }
+            placed.push(name);
+        }
     }
 
     // Ensure mods/ directory exists even if the backup omitted an empty mods folder
     let mods_dir = data_dir.join("mods");
-    fs::create_dir_all(&mods_dir)
-        .with_context(|| format!("No se pudo asegurar {}", mods_dir.display()))?;
+    if let Err(err) = fs::create_dir_all(&mods_dir) {
+        for new_name in placed.iter().rev() {
+            remove_path_if_exists(&data_dir.join(new_name));
+        }
+        for prev in backed_up.iter().rev() {
+            let _ = fs::rename(rollback_dir.join(prev), data_dir.join(prev));
+        }
+        remove_path_if_exists(&rollback_dir);
+        remove_path_if_exists(&staging_dir);
+        return Err(err).with_context(|| format!("No se pudo asegurar {}", mods_dir.display()));
+    }
+
+    remove_path_if_exists(&staging_dir);
+    remove_path_if_exists(&rollback_dir);
 
     set_restore_lock(backups_dir)?;
     Ok(())
@@ -575,6 +676,88 @@ mod tests {
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].filename, created.filename);
         assert!(!b3.exists());
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn test_same_minute_backup_collision_uses_incremental_suffix() {
+        let root = make_temp_dir("backup-collision");
+        let data_dir = root.join("server");
+        let backups_dir = root.join("backups");
+        fs::create_dir_all(&data_dir).unwrap();
+        fs::write(data_dir.join("server.properties"), b"motd=One\n").unwrap();
+
+        let b1 = create_backup_sync(&data_dir, &backups_dir, 5).unwrap();
+        let b2 = create_backup_sync(&data_dir, &backups_dir, 5).unwrap();
+        let b3 = create_backup_sync(&data_dir, &backups_dir, 5).unwrap();
+
+        assert_ne!(b1.filename, b2.filename);
+        assert_ne!(b2.filename, b3.filename);
+        assert_ne!(b1.filename, b3.filename);
+        assert!(b2.filename.ends_with("_2.tar.gz"));
+        assert!(b3.filename.ends_with("_3.tar.gz"));
+
+        let listed = list_backups(&backups_dir).unwrap();
+        assert_eq!(listed.len(), 3);
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn test_restore_staging_preserves_state_on_extraction_error() {
+        let root = make_temp_dir("backup-staging-fail");
+        let data_dir = root.join("server");
+        let backups_dir = root.join("backups");
+        fs::create_dir_all(data_dir.join("mods")).unwrap();
+        fs::create_dir_all(data_dir.join("world")).unwrap();
+        fs::create_dir_all(&backups_dir).unwrap();
+
+        fs::write(data_dir.join("mods/keep.jar"), b"original-mod").unwrap();
+        fs::write(data_dir.join("world/level.dat"), b"original-world").unwrap();
+        fs::write(data_dir.join("server.properties"), b"motd=KeepMe\n").unwrap();
+
+        let bad_name = "Backup_14_December_2026_00-36.tar.gz";
+        let bad_path = backups_dir.join(bad_name);
+        {
+            let f = File::create(&bad_path).unwrap();
+            let enc = GzEncoder::new(f, Compression::default());
+            let mut tar = Builder::new(enc);
+            let mut header = tar::Header::new_gnu();
+            let data = b"ok-data";
+            header.set_size(data.len() as u64);
+            header.set_mode(0o644);
+            header.set_cksum();
+            tar.append_data(&mut header, "server.properties", &data[..])
+                .unwrap();
+            tar.into_inner().unwrap().finish().unwrap();
+        }
+        // Truncate gzip stream so validation/extraction fails
+        let mut raw = fs::read(&bad_path).unwrap();
+        raw.truncate(raw.len() / 2);
+        fs::write(&bad_path, raw).unwrap();
+
+        assert!(restore_backup_sync(&data_dir, &backups_dir, bad_name).is_err());
+        assert!(!is_restore_locked(&backups_dir));
+        assert_eq!(
+            fs::read(data_dir.join("mods/keep.jar")).unwrap(),
+            b"original-mod"
+        );
+        assert_eq!(
+            fs::read(data_dir.join("world/level.dat")).unwrap(),
+            b"original-world"
+        );
+        assert_eq!(
+            fs::read_to_string(data_dir.join("server.properties")).unwrap(),
+            "motd=KeepMe\n"
+        );
+        let leftovers: Vec<String> = fs::read_dir(&data_dir)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().to_string())
+            .filter(|n| n.starts_with(".deneb-restore-"))
+            .collect();
+        assert!(leftovers.is_empty());
 
         let _ = fs::remove_dir_all(&root);
     }
