@@ -21,10 +21,10 @@ pub fn validate_mod_filename(filename: &str) -> Result<String> {
         || trimmed.contains("..")
         || trimmed.contains('\0')
     {
-        bail!("Nombre de archivo de mod inválido");
+        bail!("Invalid mod filename");
     }
     if !(trimmed.ends_with(".jar") || trimmed.ends_with(".jar.disabled")) {
-        bail!("Solo se permiten archivos .jar o .jar.disabled");
+        bail!("Only .jar or .jar.disabled files are allowed");
     }
     Ok(trimmed.to_string())
 }
@@ -37,7 +37,7 @@ pub fn list_mods(data_dir: &Path) -> Result<Vec<ModItem>> {
 
     let mut mods = Vec::new();
     for entry in fs::read_dir(&mods_dir)
-        .with_context(|| format!("No se pudo leer {}", mods_dir.display()))?
+        .with_context(|| format!("Failed to read {}", mods_dir.display()))?
     {
         let entry = entry?;
         let meta = entry.metadata()?;
@@ -80,7 +80,7 @@ pub fn toggle_mod(data_dir: &Path, filename: &str) -> Result<ModItem> {
     let mods_dir = data_dir.join("mods");
     let src = mods_dir.join(&filename);
     if !src.exists() {
-        bail!("El mod '{}' no existe", filename);
+        bail!("Mod '{}' does not exist", filename);
     }
 
     let (new_filename, new_enabled, display_name) = if filename.ends_with(".jar") {
@@ -95,11 +95,11 @@ pub fn toggle_mod(data_dir: &Path, filename: &str) -> Result<ModItem> {
 
     let dst = mods_dir.join(&new_filename);
     if dst.exists() {
-        bail!("Ya existe un archivo llamado '{}'", new_filename);
+        bail!("A file named '{}' already exists", new_filename);
     }
 
     fs::rename(&src, &dst)
-        .with_context(|| format!("No se pudo renombrar {} -> {}", filename, new_filename))?;
+        .with_context(|| format!("Failed to rename {} -> {}", filename, new_filename))?;
 
     let meta = fs::metadata(&dst)?;
     Ok(ModItem {

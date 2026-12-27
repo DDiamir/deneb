@@ -27,14 +27,14 @@ pub fn is_eula_accepted(data_dir: &Path) -> bool {
 
 pub fn accept_eula_in_dir(data_dir: &Path) -> Result<()> {
     fs::create_dir_all(data_dir)
-        .with_context(|| format!("No se pudo crear {}", data_dir.display()))?;
+        .with_context(|| format!("Failed to create {}", data_dir.display()))?;
     let eula_path = data_dir.join("eula.txt");
     let content = format!(
         "#By changing the setting below to TRUE you are indicating your agreement to our EULA (https://aka.ms/MinecraftEULA).\n#Accepted via Deneb on {}\neula=true\n",
         Utc::now().to_rfc3339()
     );
     fs::write(&eula_path, content)
-        .with_context(|| format!("No se pudo escribir {}", eula_path.display()))?;
+        .with_context(|| format!("Failed to write {}", eula_path.display()))?;
     Ok(())
 }
 

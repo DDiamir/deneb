@@ -16,7 +16,7 @@ pub fn read_properties(data_dir: &Path) -> Result<Vec<PropertyEntry>> {
         return Ok(vec![]);
     }
     let content = fs::read_to_string(&path)
-        .with_context(|| format!("No se pudo leer {}", path.display()))?;
+        .with_context(|| format!("Failed to read {}", path.display()))?;
 
     let mut entries = Vec::new();
     for line in content.lines() {
@@ -37,7 +37,7 @@ pub fn read_properties(data_dir: &Path) -> Result<Vec<PropertyEntry>> {
 fn validate_property_key(raw_key: &str) -> Result<&str> {
     let key = raw_key.trim();
     if key.is_empty() || key.contains(['\r', '\n', '=']) {
-        bail!("Clave de propiedad inválida: '{}'", raw_key.replace(['\r', '\n'], " "));
+        bail!("Invalid property key: '{}'", raw_key.replace(['\r', '\n'], " "));
     }
     Ok(key)
 }
@@ -49,11 +49,11 @@ pub fn write_properties(data_dir: &Path, entries: &[PropertyEntry]) -> Result<()
     }
 
     fs::create_dir_all(data_dir)
-        .with_context(|| format!("No se pudo crear {}", data_dir.display()))?;
+        .with_context(|| format!("Failed to create {}", data_dir.display()))?;
     let path = data_dir.join("server.properties");
     let existing = if path.exists() {
         fs::read_to_string(&path)
-            .with_context(|| format!("No se pudo leer {}", path.display()))?
+            .with_context(|| format!("Failed to read {}", path.display()))?
     } else {
         "#Minecraft server properties\n".to_string()
     };
@@ -61,9 +61,9 @@ pub fn write_properties(data_dir: &Path, entries: &[PropertyEntry]) -> Result<()
     let updated = apply_properties_preserving_comments(&existing, entries);
     let tmp_path = data_dir.join("server.properties.tmp");
     fs::write(&tmp_path, updated)
-        .with_context(|| format!("No se pudo escribir {}", tmp_path.display()))?;
+        .with_context(|| format!("Failed to write {}", tmp_path.display()))?;
     fs::rename(&tmp_path, &path)
-        .with_context(|| format!("No se pudo reemplazar {}", path.display()))?;
+        .with_context(|| format!("Failed to replace {}", path.display()))?;
     Ok(())
 }
 

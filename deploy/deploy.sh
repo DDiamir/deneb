@@ -36,6 +36,7 @@ EOF
 }
 
 REMOTE="${TARGET:-}"
+BASE_PORT="${DENEB_BASE_PORT:-8765}"
 MODE="auto"
 NEW_INSTANCE="false"
 
@@ -127,34 +128,98 @@ fi
 
 if [[ "${MODE}" == "remote" ]]; then
   echo "==> Transfiriendo código fuente de deneb-daemon a ${REMOTE}..."
-  ssh "${REMOTE}" 'mkdir -p "$HOME/deneb-daemon/src-build"'
+  ssh "${REMOTE}" 'rm -rf "$HOME/deneb-daemon/src-build" && mkdir -p "$HOME/deneb-daemon/src-build"'
   tar -C "${DAEMON_DIR}" --exclude='target' -czf - . | ssh "${REMOTE}" 'tar -C "$HOME/deneb-daemon/src-build" -xzf -'
 
-  echo "==> Compilando deneb-daemon --release en ${REMOTE}..."
+  echo "==> Compilando deneb-daemon --release en ${REMOTE}, verificando hash/tamaño y limpiando staging..."
   ssh "${REMOTE}" '
     set -euo pipefail
     export PATH="$HOME/.cargo/bin:$PATH"
-    cd "$HOME/deneb-daemon/src-build"
+    BUILD_DIR="$HOME/deneb-daemon/src-build"
+    BIN_SRC="${BUILD_DIR}/target/release/deneb-daemon"
+    BIN_NEW="$HOME/deneb-daemon/deneb-daemon.new"
+    cleanup_build() {
+      rm -rf "${BUILD_DIR}"
+    }
+    trap cleanup_build EXIT
+
+    hash_file() {
+      if command -v sha256sum >/dev/null 2>&1; then
+        sha256sum "$1" | awk "{print \$1}"
+      else
+        shasum -a 256 "$1" | awk "{print \$1}"
+      fi
+    }
+
+    cd "${BUILD_DIR}"
     cargo build --release
-    cp "$HOME/deneb-daemon/src-build/target/release/deneb-daemon" "$HOME/deneb-daemon/deneb-daemon.new"
-    chmod 755 "$HOME/deneb-daemon/deneb-daemon.new"
-    mv -f "$HOME/deneb-daemon/deneb-daemon.new" "$HOME/deneb-daemon/deneb-daemon"
+    cp "${BIN_SRC}" "${BIN_NEW}"
+    chmod 755 "${BIN_NEW}"
+
+    SRC_SIZE="$(wc -c < "${BIN_SRC}" | tr -d " ")"
+    NEW_SIZE="$(wc -c < "${BIN_NEW}" | tr -d " ")"
+    SRC_HASH="$(hash_file "${BIN_SRC}")"
+    NEW_HASH="$(hash_file "${BIN_NEW}")"
+
+    if [[ "${SRC_SIZE}" != "${NEW_SIZE}" || "${SRC_HASH}" != "${NEW_HASH}" ]]; then
+      rm -f "${BIN_NEW}"
+      echo "Error: el binario copiado no coincide en tamaño o SHA-256." >&2
+      exit 1
+    fi
+
+    echo "    Verificación OK: ${NEW_SIZE} bytes · SHA-256 ${NEW_HASH}"
+    mv -f "${BIN_NEW}" "$HOME/deneb-daemon/deneb-daemon"
   '
 else
   echo "==> Compilando deneb-daemon --release localmente..."
   (cd "${DAEMON_DIR}" && cargo build --release)
 
-  echo "==> Transfiriendo binario release vía SCP (reemplazo atómico sin detener otras instancias)..."
-  scp "${DAEMON_DIR}/target/release/deneb-daemon" "${REMOTE}:deneb-daemon/deneb-daemon.new"
-  ssh "${REMOTE}" 'chmod 755 "$HOME/deneb-daemon/deneb-daemon.new" && mv -f "$HOME/deneb-daemon/deneb-daemon.new" "$HOME/deneb-daemon/deneb-daemon"'
+  LOCAL_BIN="${DAEMON_DIR}/target/release/deneb-daemon"
+  LOCAL_SIZE="$(wc -c < "${LOCAL_BIN}" | tr -d ' ')"
+  if command -v sha256sum >/dev/null 2>&1; then
+    LOCAL_HASH="$(sha256sum "${LOCAL_BIN}" | awk '{print $1}')"
+  else
+    LOCAL_HASH="$(shasum -a 256 "${LOCAL_BIN}" | awk '{print $1}')"
+  fi
+
+  echo "==> Transfiriendo binario release vía SCP (verificación SHA-256/tamaño y reemplazo atómico)..."
+  scp "${LOCAL_BIN}" "${REMOTE}:deneb-daemon/deneb-daemon.new"
+  ssh "${REMOTE}" "bash -s -- '${LOCAL_SIZE}' '${LOCAL_HASH}'" <<'VERIFY_BIN'
+set -euo pipefail
+EXPECTED_SIZE="$1"
+EXPECTED_HASH="$2"
+BIN_NEW="$HOME/deneb-daemon/deneb-daemon.new"
+
+hash_file() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$1" | awk '{print $1}'
+  else
+    shasum -a 256 "$1" | awk '{print $1}'
+  fi
+}
+
+ACTUAL_SIZE="$(wc -c < "${BIN_NEW}" | tr -d ' ')"
+ACTUAL_HASH="$(hash_file "${BIN_NEW}")"
+
+if [[ "${ACTUAL_SIZE}" != "${EXPECTED_SIZE}" || "${ACTUAL_HASH}" != "${EXPECTED_HASH}" ]]; then
+  rm -f "${BIN_NEW}"
+  echo "Error: verificación fallida del binario remoto (${ACTUAL_SIZE} vs ${EXPECTED_SIZE} bytes, hash ${ACTUAL_HASH} vs ${EXPECTED_HASH})." >&2
+  exit 1
+fi
+
+chmod 755 "${BIN_NEW}"
+mv -f "${BIN_NEW}" "$HOME/deneb-daemon/deneb-daemon"
+echo "    Verificación OK: ${ACTUAL_SIZE} bytes · SHA-256 ${ACTUAL_HASH}"
+VERIFY_BIN
 fi
 
 echo "==> Provisionando instancia y servicio systemd en ${REMOTE}..."
-ssh "${REMOTE}" "bash -s -- '${NEW_INSTANCE}' '${REMOTE_HOST}'" <<'REMOTE_SCRIPT'
+ssh "${REMOTE}" "bash -s -- '${NEW_INSTANCE}' '${REMOTE_HOST}' '${BASE_PORT}'" <<'REMOTE_SCRIPT'
 set -euo pipefail
 
 NEW_INSTANCE="$1"
 DISPLAY_HOST="$2"
+BASE_PORT="$3"
 
 port_in_use_in_configs() {
   local port="$1"
@@ -176,19 +241,19 @@ mkdir -p "${CFG_DIR}" "${UNIT_DIR}"
 
 if [[ "${NEW_INSTANCE}" == "true" ]]; then
   N=2
-  while [[ -f "${CFG_DIR}/config_${N}.toml" ]] || port_in_use_in_configs "$((8765 + N - 1))"; do
+  while [[ -f "${CFG_DIR}/config_${N}.toml" ]] || port_in_use_in_configs "$((BASE_PORT + N - 1))"; do
     N=$((N + 1))
   done
   INSTANCE_NAME="deneb_${N}"
-  PORT=$((8765 + N - 1))
+  PORT=$((BASE_PORT + N - 1))
   DATA_DIR="$HOME/deneb_${N}/server"
   BACKUPS_DIR="$HOME/deneb_${N}/backups"
   CONFIG_FILE="${CFG_DIR}/config_${N}.toml"
   SERVICE_NAME="deneb-daemon-${N}.service"
-  SERVICE_DESC="Deneb Minecraft Fabric Remote Management Daemon (Instancia ${INSTANCE_NAME})"
+  SERVICE_DESC="Deneb Minecraft Fabric Remote Management Daemon (Instance ${INSTANCE_NAME})"
 else
   INSTANCE_NAME="deneb"
-  PORT=8765
+  PORT="${BASE_PORT}"
   DATA_DIR="$HOME/deneb/server"
   BACKUPS_DIR="$HOME/deneb/backups"
   CONFIG_FILE="${CFG_DIR}/config.toml"
@@ -320,7 +385,7 @@ fi
 echo "================================================================="
 if [[ "${NEW_INSTANCE}" == "true" ]]; then
   echo "Nota multi-instancia: recuerda abrir el puerto ${PORT}/tcp en el firewall"
-  echo "y asignar un server-port distinto en server.properties (ej. $((25565 + PORT - 8765)))."
+  echo "y asignar un server-port distinto en server.properties (ej. $((25565 + PORT - BASE_PORT)))."
 fi
 REMOTE_SCRIPT
 

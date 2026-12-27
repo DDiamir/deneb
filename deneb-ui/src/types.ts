@@ -53,6 +53,7 @@ export interface MetricsSnapshot {
   instance_disk_bytes?: number;
   host_disk_total_bytes?: number;
   host_disk_used_bytes?: number;
+  storage_updated_at?: string | null;
 }
 
 export interface InstalledFabricInfo {
@@ -77,6 +78,7 @@ export interface BackupItem {
   size_bytes: number;
   created_at: string;
   is_latest: boolean;
+  sha256?: string | null;
 }
 
 export interface BackupsListResponse {

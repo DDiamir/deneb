@@ -51,20 +51,81 @@ export function renderConnectionBadge(
 ): void {
   const badge = $("conn-badge");
   badge.className = "conn-badge";
-  if (status === "primary") {
-    badge.classList.add("conn-primary");
-    badge.textContent =
-      latencyMs != null ? `Connected (Primary · ${latencyMs}ms)` : "Connected (Primary)";
-  } else if (status === "secondary") {
-    badge.classList.add("conn-secondary");
-    badge.textContent =
-      latencyMs != null ? `Connected (Secondary · ${latencyMs}ms)` : "Connected (Secondary)";
+
+  if (latencyMs !== undefined) {
+    state.linkLatencyMs = latencyMs;
+  }
+
+  const rtt = state.linkLatencyMs;
+  const host = state.connection?.host || "";
+  const route =
+    state.linkRouteLabel || (status === "primary" ? "Primary" : status === "secondary" ? "Secondary" : "");
+
+  if (status === "primary" || status === "secondary") {
+    badge.classList.add(status === "primary" ? "conn-primary" : "conn-secondary");
+    badge.textContent = rtt != null ? `${route} · ${rtt}ms` : route;
+    const modeLabel = status === "primary" ? "Primary" : "Secondary";
+    badge.title = [
+      `Connected via ${route} (${modeLabel})`,
+      host ? `Host: ${host}` : "",
+      rtt != null ? `RTT: ${rtt} ms` : "",
+    ]
+      .filter(Boolean)
+      .join(" · ");
   } else if (status === "connecting") {
     badge.classList.add("conn-connecting");
     badge.textContent = "Connecting...";
+    badge.title = "Probing primary and secondary endpoints...";
   } else {
-    badge.classList.add("conn-disconnected");
-    badge.textContent = "Disconnected";
+    const cause = state.linkDisconnectCause;
+    if (cause === "auth") {
+      badge.classList.add("conn-auth");
+      badge.textContent = "Auth Error";
+      badge.title =
+        state.linkLastError ||
+        "Daemon is reachable, but the authentication token is invalid or missing.";
+    } else if (cause === "network") {
+      badge.classList.add("conn-disconnected");
+      badge.textContent = "Offline (Network)";
+      badge.title = state.linkLastError || "Network unreachable or timed out.";
+    } else if (cause === "service") {
+      badge.classList.add("conn-disconnected");
+      badge.textContent = "Offline (Daemon)";
+      badge.title = state.linkLastError || "Host reachable, but deneb-daemon refused or failed.";
+    } else {
+      badge.classList.add("conn-disconnected");
+      badge.textContent = "Disconnected";
+      badge.title = state.linkLastError || "Not connected to deneb-daemon.";
+    }
+  }
+}
+
+export function renderStorageFreshness(): void {
+  const el = document.getElementById("metric-storage-freshness");
+  if (!el) return;
+  const connected = Boolean(state.client && state.connection?.connected && state.connection.auth_ok);
+  if (!connected) {
+    el.textContent = "";
+    return;
+  }
+  const iso = state.latestMetrics?.storage_updated_at;
+  if (!iso) {
+    el.textContent = "Scanning...";
+    return;
+  }
+  const ts = new Date(iso).getTime();
+  if (Number.isNaN(ts)) {
+    el.textContent = "";
+    return;
+  }
+  const ageSecs = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (ageSecs < 5) {
+    el.textContent = "Updated just now";
+  } else if (ageSecs < 60) {
+    el.textContent = `Updated ${ageSecs}s ago`;
+  } else {
+    const mins = Math.floor(ageSecs / 60);
+    el.textContent = `Updated ${mins}m ago`;
   }
 }
 
@@ -135,6 +196,7 @@ export function renderMetrics(m: MetricsSnapshot): void {
   const hostDiskPctEl = $("metric-host-disk-pct");
   const hostDiskBarEl = $("metric-host-disk-bar");
   const hostDiskSubEl = $("metric-host-disk-sub");
+  const hostDiskAlertEl = $("metric-host-disk-alert");
 
   if (hasHostDisk) {
     const totalDisk = m.host_disk_total_bytes!;
@@ -150,12 +212,18 @@ export function renderMetrics(m: MetricsSnapshot): void {
     if (usedPct >= 90) {
       hostDiskBarEl.className = "metric-bar-fill metric-bar-danger";
       hostDiskPctEl.className = "metric-pct-pill metric-pct-danger";
-    } else if (usedPct >= 75) {
+      hostDiskAlertEl.className = "metric-disk-alert metric-disk-alert-danger";
+      hostDiskAlertEl.textContent = "Critical disk space";
+    } else if (usedPct >= 80) {
       hostDiskBarEl.className = "metric-bar-fill metric-bar-warn";
       hostDiskPctEl.className = "metric-pct-pill metric-pct-warn";
+      hostDiskAlertEl.className = "metric-disk-alert metric-disk-alert-warn";
+      hostDiskAlertEl.textContent = "Low disk space";
     } else {
       hostDiskBarEl.className = "metric-bar-fill metric-bar-disk";
       hostDiskPctEl.className = "metric-pct-pill metric-pct-ok";
+      hostDiskAlertEl.className = "metric-disk-alert hidden";
+      hostDiskAlertEl.textContent = "";
     }
   } else {
     hostDiskEl.textContent = "-- / --";
@@ -164,7 +232,11 @@ export function renderMetrics(m: MetricsSnapshot): void {
     hostDiskBarEl.className = "metric-bar-fill metric-bar-disk";
     hostDiskBarEl.style.width = "0%";
     hostDiskSubEl.textContent = "Free: --";
+    hostDiskAlertEl.className = "metric-disk-alert hidden";
+    hostDiskAlertEl.textContent = "";
   }
+
+  renderStorageFreshness();
 }
 
 export function resetMetricsDisplay(): void {
@@ -186,12 +258,15 @@ export function resetMetricsDisplay(): void {
   $("metric-instance-disk-share").className = "metric-pct-pill";
   $("metric-instance-disk-bar").style.width = "0%";
   $("metric-instance-disk-sub").textContent = "Active instance folder size";
+  $("metric-storage-freshness").textContent = "";
   $("metric-host-disk").textContent = "-- / --";
   $("metric-host-disk-pct").textContent = "--%";
   $("metric-host-disk-pct").className = "metric-pct-pill";
   $("metric-host-disk-bar").className = "metric-bar-fill metric-bar-disk";
   $("metric-host-disk-bar").style.width = "0%";
   $("metric-host-disk-sub").textContent = "Free: --";
+  $("metric-host-disk-alert").className = "metric-disk-alert hidden";
+  $("metric-host-disk-alert").textContent = "";
   $("overview-instance-size").textContent = "--";
 }
 

@@ -15,6 +15,7 @@ import {
   renderConnectionBadge,
   renderMetrics,
   renderStatusAndControls,
+  renderStorageFreshness,
   resetMetricsDisplay,
   wireOverviewAndPowerEvents,
 } from "./overview";
@@ -87,11 +88,54 @@ function switchMainTab(target: string): void {
   }
 }
 
+function classifyRouteLabel(host: string, mode: "PRIMARY" | "SECONDARY"): string {
+  const h = host.trim().toLowerCase();
+  if (h.endsWith(".ts.net")) return "Tailscale";
+  const m = h.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (m) {
+    const a = Number(m[1]);
+    const b = Number(m[2]);
+    if (a === 100 && b >= 64 && b <= 127) return "Tailscale";
+    if (
+      a === 192 && b === 168 ||
+      a === 10 ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      a === 127
+    ) {
+      return "LAN";
+    }
+  }
+  if (h === "localhost" || h.endsWith(".local")) return "LAN";
+  return mode === "PRIMARY" ? "Primary" : "Secondary";
+}
+
+function classifyDisconnectCause(errorText?: string | null): "network" | "service" {
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    return "network";
+  }
+  const msg = (errorText || "").toLowerCase();
+  if (
+    msg.includes("refused") ||
+    msg.includes("http 5") ||
+    msg.includes("http 4") ||
+    msg.includes("ok=false") ||
+    msg.includes("invalid response")
+  ) {
+    return "service";
+  }
+  return "network";
+}
+
 function cleanupWs(): void {
   if (state.reconnectTimer !== null) {
     window.clearTimeout(state.reconnectTimer);
     state.reconnectTimer = null;
   }
+  if (state.wsPingTimer !== null) {
+    window.clearInterval(state.wsPingTimer);
+    state.wsPingTimer = null;
+  }
+  state.wsPingSentAt = null;
   if (state.ws) {
     state.ws.onclose = null;
     state.ws.onerror = null;
@@ -165,7 +209,11 @@ async function connectToDaemon(options?: { isReconnect?: boolean }): Promise<voi
   if (!profile || !profile.primary_url.trim()) {
     state.connection = null;
     state.client = null;
-    renderConnectionBadge("disconnected");
+    state.linkRouteLabel = null;
+    state.linkLatencyMs = null;
+    state.linkDisconnectCause = null;
+    state.linkLastError = "No server configured";
+    renderConnectionBadge("disconnected", null);
     renderStatusAndControls();
     openSettingsModal("add");
     return;
@@ -181,7 +229,11 @@ async function connectToDaemon(options?: { isReconnect?: boolean }): Promise<voi
 
   if (!probe.connected) {
     state.client = null;
-    renderConnectionBadge("disconnected");
+    state.linkRouteLabel = null;
+    state.linkLatencyMs = null;
+    state.linkDisconnectCause = classifyDisconnectCause(probe.error);
+    state.linkLastError = probe.error ?? "Could not connect to the server";
+    renderConnectionBadge("disconnected", null);
     renderStatusAndControls();
     if (!isReconnect) {
       showToast(probe.error ?? "Could not connect to the server", "error");
@@ -196,10 +248,14 @@ async function connectToDaemon(options?: { isReconnect?: boolean }): Promise<voi
   if (probe.ftp_available != null) state.ftpAvailable = probe.ftp_available;
 
   const badgeMode = probe.mode === "PRIMARY" ? "primary" : "secondary";
+  state.linkRouteLabel = classifyRouteLabel(probe.host, probe.mode === "PRIMARY" ? "PRIMARY" : "SECONDARY");
+  state.linkLatencyMs = probe.latency_ms ?? null;
 
   if (!probe.auth_ok) {
     state.client = null;
-    renderConnectionBadge(badgeMode, probe.latency_ms);
+    state.linkDisconnectCause = "auth";
+    state.linkLastError = "Authentication token is invalid or empty.";
+    renderConnectionBadge("disconnected", probe.latency_ms ?? null);
     renderStatusAndControls();
     if (!isReconnect) {
       showToast(
@@ -211,6 +267,8 @@ async function connectToDaemon(options?: { isReconnect?: boolean }): Promise<voi
     return;
   }
 
+  state.linkDisconnectCause = null;
+  state.linkLastError = null;
   state.reconnectAttempt = 0;
   state.client = new DaemonClient(probe.base_url, profile.auth_token);
   renderConnectionBadge(badgeMode, probe.latency_ms);
@@ -226,11 +284,23 @@ async function openWebSocket(seq: number): Promise<void> {
 
   let ticket: string;
   try {
+    const ticketStart = performance.now();
     const res = await state.client.createWsTicket();
     ticket = res.ticket;
-  } catch {
+    const ticketRtt = Math.round(performance.now() - ticketStart);
+    if (seq === state.connectSeq && state.connection?.connected) {
+      state.linkLatencyMs = ticketRtt;
+      renderConnectionBadge(
+        state.connection.mode === "PRIMARY" ? "primary" : "secondary",
+        ticketRtt,
+      );
+    }
+  } catch (err) {
     if (seq !== state.connectSeq) return;
-    renderConnectionBadge("disconnected");
+    const msg = (err as Error).message || "Failed to obtain WebSocket ticket";
+    state.linkDisconnectCause = classifyDisconnectCause(msg);
+    state.linkLastError = msg;
+    renderConnectionBadge("disconnected", null);
     renderBackupsPanel();
     scheduleReconnect(seq);
     return;
@@ -243,6 +313,16 @@ async function openWebSocket(seq: number): Promise<void> {
   ws.onopen = () => {
     if (seq !== state.connectSeq || state.ws !== ws) return;
     state.reconnectAttempt = 0;
+    state.linkDisconnectCause = null;
+    state.linkLastError = null;
+    if (state.wsPingTimer !== null) {
+      window.clearInterval(state.wsPingTimer);
+    }
+    state.wsPingTimer = window.setInterval(() => {
+      if (state.ws !== ws || ws.readyState !== WebSocket.OPEN) return;
+      state.wsPingSentAt = performance.now();
+      ws.send(JSON.stringify({ type: "ping" }));
+    }, 15000);
   };
 
   ws.onmessage = (ev) => {
@@ -257,8 +337,15 @@ async function openWebSocket(seq: number): Promise<void> {
 
   ws.onclose = () => {
     if (seq !== state.connectSeq || state.ws !== ws) return;
+    if (state.wsPingTimer !== null) {
+      window.clearInterval(state.wsPingTimer);
+      state.wsPingTimer = null;
+    }
+    state.wsPingSentAt = null;
     state.ws = null;
-    renderConnectionBadge("disconnected");
+    state.linkDisconnectCause = classifyDisconnectCause(null);
+    state.linkLastError = "WebSocket connection closed unexpectedly.";
+    renderConnectionBadge("disconnected", null);
     renderBackupsPanel();
     scheduleReconnect(seq);
   };
@@ -343,6 +430,14 @@ function handleWsEvent(ev: WsEvent): void {
       renderPlayers();
       break;
     case "pong":
+      if (state.wsPingSentAt !== null && state.connection?.connected) {
+        const rtt = Math.max(0, Math.round(performance.now() - state.wsPingSentAt));
+        state.wsPingSentAt = null;
+        renderConnectionBadge(
+          state.connection.mode === "PRIMARY" ? "primary" : "secondary",
+          rtt,
+        );
+      }
       break;
   }
 }
@@ -423,7 +518,10 @@ async function bootstrap(): Promise<void> {
   renderServerSelector();
   renderStatusAndControls();
   renderHistory();
-  window.setInterval(renderAutoRestartBadge, 1000);
+  window.setInterval(() => {
+    renderAutoRestartBadge();
+    renderStorageFreshness();
+  }, 1000);
   await connectToDaemon();
 }
 

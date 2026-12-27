@@ -460,6 +460,12 @@
   border-color: rgba(245, 158, 11, 0.35);
 }
 
+.conn-auth {
+  background: var(--warning-bg);
+  color: #fde68a;
+  border-color: rgba(245, 158, 11, 0.45);
+}
+
 /* Controls strip (Power vs Maintenance visually separated) */
 .control-strip {
   display: flex;

@@ -12,6 +12,7 @@ ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 DAEMON_DIR="${ROOT_DIR}/deneb-daemon"
 
 NEW_INSTANCE=false
+BASE_PORT="${DENEB_BASE_PORT:-8765}"
 
 print_usage() {
   cat <<'EOF'
@@ -201,29 +202,56 @@ cargo build --release --manifest-path "${DAEMON_DIR}/Cargo.toml"
 
 mkdir -p "$HOME/deneb-daemon" "$HOME/.config/deneb-daemon" "$HOME/.config/systemd/user"
 
-# Reemplazo atómico del binario para no interrumpir otras instancias activas
-cp "${DAEMON_DIR}/target/release/deneb-daemon" "$HOME/deneb-daemon/deneb-daemon.new"
-chmod 755 "$HOME/deneb-daemon/deneb-daemon.new"
-mv -f "$HOME/deneb-daemon/deneb-daemon.new" "$HOME/deneb-daemon/deneb-daemon"
+hash_file() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$1" | awk '{print $1}'
+  else
+    shasum -a 256 "$1" | awk '{print $1}'
+  fi
+}
+
+BIN_SRC="${DAEMON_DIR}/target/release/deneb-daemon"
+BIN_NEW="$HOME/deneb-daemon/deneb-daemon.new"
+
+# Reemplazo atómico con verificación de tamaño y SHA-256 sin interrumpir otras instancias
+cp "${BIN_SRC}" "${BIN_NEW}"
+chmod 755 "${BIN_NEW}"
+
+SRC_SIZE="$(wc -c < "${BIN_SRC}" | tr -d ' ')"
+NEW_SIZE="$(wc -c < "${BIN_NEW}" | tr -d ' ')"
+SRC_HASH="$(hash_file "${BIN_SRC}")"
+NEW_HASH="$(hash_file "${BIN_NEW}")"
+
+if [[ "${SRC_SIZE}" != "${NEW_SIZE}" || "${SRC_HASH}" != "${NEW_HASH}" ]]; then
+  rm -f "${BIN_NEW}"
+  echo "Error: el binario copiado no coincide en tamaño o SHA-256." >&2
+  exit 1
+fi
+
+echo "    Verificación OK: ${NEW_SIZE} bytes · SHA-256 ${NEW_HASH}"
+mv -f "${BIN_NEW}" "$HOME/deneb-daemon/deneb-daemon"
+
+echo "==> Limpiando artefactos temporales de compilación..."
+cargo clean --manifest-path "${DAEMON_DIR}/Cargo.toml" >/dev/null 2>&1 || true
 
 CFG_DIR="$HOME/.config/deneb-daemon"
 UNIT_DIR="$HOME/.config/systemd/user"
 
 if [[ "${NEW_INSTANCE}" == "true" ]]; then
   N=2
-  while [[ -f "${CFG_DIR}/config_${N}.toml" ]] || port_in_use_in_configs "$((8765 + N - 1))"; do
+  while [[ -f "${CFG_DIR}/config_${N}.toml" ]] || port_in_use_in_configs "$((BASE_PORT + N - 1))"; do
     N=$((N + 1))
   done
   INSTANCE_NAME="deneb_${N}"
-  PORT=$((8765 + N - 1))
+  PORT=$((BASE_PORT + N - 1))
   DATA_DIR="$HOME/deneb_${N}/server"
   BACKUPS_DIR="$HOME/deneb_${N}/backups"
   CONFIG_FILE="${CFG_DIR}/config_${N}.toml"
   SERVICE_NAME="deneb-daemon-${N}.service"
-  SERVICE_DESC="Deneb Minecraft Fabric Remote Management Daemon (Instancia ${INSTANCE_NAME})"
+  SERVICE_DESC="Deneb Minecraft Fabric Remote Management Daemon (Instance ${INSTANCE_NAME})"
 else
   INSTANCE_NAME="deneb"
-  PORT=8765
+  PORT="${BASE_PORT}"
   DATA_DIR="$HOME/deneb/server"
   BACKUPS_DIR="$HOME/deneb/backups"
   CONFIG_FILE="${CFG_DIR}/config.toml"
@@ -364,5 +392,5 @@ fi
 echo "================================================================="
 if [[ "${NEW_INSTANCE}" == "true" ]]; then
   echo "Nota multi-instancia: recuerda abrir el puerto ${PORT}/tcp en el firewall"
-  echo "y asignar un server-port distinto en server.properties (ej. $((25565 + PORT - 8765)))."
+  echo "y asignar un server-port distinto en server.properties (ej. $((25565 + PORT - BASE_PORT)))."
 fi

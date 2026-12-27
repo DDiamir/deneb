@@ -285,14 +285,14 @@ impl ServerManager {
         let ftp_user_raw = req.ftp_user.trim();
 
         if data_dir_raw.is_empty() || backups_dir_raw.is_empty() {
-            bail!("Las rutas data_dir y backups_dir no pueden estar vacías.");
+            bail!("data_dir and backups_dir paths cannot be empty.");
         }
         if java_17_raw.is_empty() || java_21_raw.is_empty() {
-            bail!("Las rutas java_17_bin y java_21_bin no pueden estar vacías.");
+            bail!("java_17_bin and java_21_bin paths cannot be empty.");
         }
         if let Some(j8) = java_8_raw {
             if j8.is_empty() {
-                bail!("La ruta java_8_bin no puede estar vacía.");
+                bail!("java_8_bin path cannot be empty.");
             }
         }
 
@@ -346,7 +346,7 @@ impl ServerManager {
             move || backups::list_backups(&dir).map(|items| items.len() > validated_max_backups)
         })
         .await
-        .context("Error verificando copias de seguridad existentes")??;
+        .context("Failed to verify existing backups")??;
 
         if needs_prune {
             let _guard = self.lifecycle_lock.lock().await;
@@ -355,7 +355,7 @@ impl ServerManager {
                 backups::enforce_retention_limit(&dir, validated_max_backups)
             })
             .await
-            .context("Error aplicando retención inmediata de backups")??;
+            .context("Failed to apply immediate backup retention")??;
             if !pruned.is_empty() {
                 self.push_system_message(
                     "WARN",

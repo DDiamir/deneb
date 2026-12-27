@@ -242,7 +242,10 @@
                 </div>
                 <span class="metric-value" id="metric-instance-disk">--</span>
                 <div class="metric-bar"><div class="metric-bar-fill metric-bar-storage" id="metric-instance-disk-bar"></div></div>
-                <span class="metric-sub" id="metric-instance-disk-sub">Active instance folder size</span>
+                <div class="metric-sub-row">
+                  <span class="metric-sub" id="metric-instance-disk-sub">Active instance folder size</span>
+                  <span class="metric-sub metric-freshness" id="metric-storage-freshness"></span>
+                </div>
               </div>
               <div class="metric-chip storage-metric-chip">
                 <div class="metric-chip-top">
@@ -251,7 +254,10 @@
                 </div>
                 <span class="metric-value" id="metric-host-disk">-- / --</span>
                 <div class="metric-bar"><div class="metric-bar-fill metric-bar-disk" id="metric-host-disk-bar"></div></div>
-                <span class="metric-sub" id="metric-host-disk-sub">Free: --</span>
+                <div class="metric-sub-row">
+                  <span class="metric-sub" id="metric-host-disk-sub">Free: --</span>
+                  <span class="metric-disk-alert hidden" id="metric-host-disk-alert"></span>
+                </div>
               </div>
             </div>
 

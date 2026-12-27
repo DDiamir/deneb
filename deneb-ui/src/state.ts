@@ -25,6 +25,12 @@ export interface AppState {
   reconnectTimer: number | null;
   reconnectAttempt: number;
   connectSeq: number;
+  wsPingTimer: number | null;
+  wsPingSentAt: number | null;
+  linkLatencyMs: number | null;
+  linkRouteLabel: string | null;
+  linkDisconnectCause: "network" | "service" | "auth" | null;
+  linkLastError: string | null;
   status: ServerStatus;
   installedFabric: InstalledFabricInfo | null;
   ftp: FtpInfo;
@@ -78,6 +84,12 @@ export const state: AppState = {
   reconnectTimer: null,
   reconnectAttempt: 0,
   connectSeq: 0,
+  wsPingTimer: null,
+  wsPingSentAt: null,
+  linkLatencyMs: null,
+  linkRouteLabel: null,
+  linkDisconnectCause: null,
+  linkLastError: null,
   status: "OFFLINE",
   installedFabric: null,
   ftp: { active: false, port: 21, user: "", root_dir: "", relative_dir: "" },

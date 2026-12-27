@@ -5,6 +5,7 @@ import {
   $,
   askConfirm,
   formatBackupTimestamp,
+  formatBytesBinary,
   formatCountdownShort,
   formatSize,
   minutesToClockHours,
@@ -13,6 +14,31 @@ import {
   runApiAction,
   showToast,
 } from "./ui";
+
+function formatChecksumMeta(sha256?: string | null): string {
+  return sha256 ? `SHA-256: ${sha256.slice(0, 8)}…` : "No checksum (legacy)";
+}
+
+function getBackupDiskWarning(): string | null {
+  const m = state.latestMetrics;
+  if (!m || !m.host_disk_total_bytes || m.host_disk_total_bytes <= 0) return null;
+  const total = m.host_disk_total_bytes;
+  const used = Math.min(total, Math.max(0, m.host_disk_used_bytes ?? 0));
+  const free = Math.max(0, total - used);
+  const usedPct = (used / total) * 100;
+  const instBytes = Math.max(0, m.instance_disk_bytes ?? 0);
+
+  if (instBytes > 0 && free < instBytes * 1.1) {
+    return `\n\nWARNING: Low disk space (${formatBytesBinary(free)} free vs. ${formatBytesBinary(instBytes)} instance size). Backup creation may fail if the disk fills up.`;
+  }
+  if (usedPct >= 90) {
+    return `\n\nWARNING: Server disk usage is critical (${usedPct.toFixed(1)}% used, ${formatBytesBinary(free)} free).`;
+  }
+  if (usedPct >= 80) {
+    return `\n\nNotice: Server disk usage is high (${usedPct.toFixed(1)}% used, ${formatBytesBinary(free)} free).`;
+  }
+  return null;
+}
 
 export function renderAutoRestartBadge(): void {
   const badge = $("auto-restart-badge");
@@ -216,7 +242,8 @@ export function renderBackupsPanel(): void {
 
     const meta = document.createElement("div");
     meta.className = "backup-meta";
-    meta.textContent = `Date: ${formatBackupTimestamp(item.created_at)} · Size: ${formatSize(item.size_bytes)}`;
+    meta.textContent = `Date: ${formatBackupTimestamp(item.created_at)} · Size: ${formatSize(item.size_bytes)} · ${formatChecksumMeta(item.sha256)}`;
+    if (item.sha256) meta.title = `SHA-256: ${item.sha256}`;
 
     row.append(titleLine, meta);
     listEl.appendChild(row);
@@ -328,7 +355,8 @@ export function renderBackupsList(): void {
 
     const meta = document.createElement("div");
     meta.className = "backup-meta";
-    meta.textContent = `Date: ${formatBackupTimestamp(item.created_at)} · Size: ${formatSize(item.size_bytes)}`;
+    meta.textContent = `Date: ${formatBackupTimestamp(item.created_at)} · Size: ${formatSize(item.size_bytes)} · ${formatChecksumMeta(item.sha256)}`;
+    if (item.sha256) meta.title = `SHA-256: ${item.sha256}`;
 
     info.append(titleLine, meta);
 
@@ -637,11 +665,17 @@ export function wireBackupsAndAutoRestartEvents(): void {
       max === 1
         ? "at most 1 backup will be kept"
         : `at most the ${max} most recent backups will be kept`;
-    const msg =
+    const diskWarn = getBackupDiskWarning();
+    const baseMsg =
       state.status === "OFFLINE"
         ? `A .tar.gz backup will be created while the server is stopped (${retainText}).`
         : `Deneb will run save-all and stop, and once Java stops completely, it will create a .tar.gz backup (${retainText}).`;
-    const ok = await askConfirm("Stop - Backup", msg, "Stop & Backup");
+    const ok = await askConfirm(
+      "Stop - Backup",
+      diskWarn ? `${baseMsg}${diskWarn}` : baseMsg,
+      "Stop & Backup",
+      diskWarn ? "warning" : "default",
+    );
     if (!ok) return;
     await runApiAction(async (c) => {
       showToast("Stopping server and creating backup...", "info");
@@ -659,10 +693,13 @@ export function wireBackupsAndAutoRestartEvents(): void {
     const max = state.maxBackups > 0 ? state.maxBackups : 2;
     const retainText =
       max === 1 ? "keeping at most 1 backup" : `keeping at most ${max} backups`;
+    const diskWarn = getBackupDiskWarning();
+    const baseMsg = `The server will stop cleanly, create a .tar.gz backup (${retainText}), and automatically start Minecraft again when finished.`;
     const ok = await askConfirm(
       "Restart - Backup",
-      `The server will stop cleanly, create a .tar.gz backup (${retainText}), and automatically start Minecraft again when finished.`,
+      diskWarn ? `${baseMsg}${diskWarn}` : baseMsg,
       "Restart with Backup",
+      diskWarn ? "warning" : "default",
     );
     if (!ok) return;
     await runApiAction(async (c) => {

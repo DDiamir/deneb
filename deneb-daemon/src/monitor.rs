@@ -192,6 +192,7 @@ pub fn spawn_monitor_task(manager: Arc<ServerManager>) {
 
         let mut cached_storage: (u64, u64, u64) = (0, 0, 0);
         let mut last_storage_refresh: Option<Instant> = None;
+        let mut last_storage_updated_at: Option<chrono::DateTime<Utc>> = None;
         let mut last_data_dir: Option<PathBuf> = None;
 
         let mut interval = tokio::time::interval(Duration::from_secs(2));
@@ -211,6 +212,7 @@ pub fn spawn_monitor_task(manager: Arc<ServerManager>) {
                             disks_slot = Some(disks);
                             cached_storage = measured;
                             last_storage_refresh = Some(Instant::now());
+                            last_storage_updated_at = Some(Utc::now());
                             last_data_dir = Some(scanned_dir);
                         }
                         Err(_) => {
@@ -266,6 +268,7 @@ pub fn spawn_monitor_task(manager: Arc<ServerManager>) {
                 instance_disk_bytes: cached_storage.0,
                 host_disk_total_bytes: cached_storage.1,
                 host_disk_used_bytes: cached_storage.2,
+                storage_updated_at: last_storage_updated_at,
             };
 
             {

@@ -70,13 +70,13 @@ pub async fn start_ftp(cfg: &FtpConfig) -> Result<()> {
         .arg(&cfg.service_name)
         .output()
         .await
-        .context("Error ejecutando sudo systemctl start vsftpd")?;
+        .context("Failed to run sudo systemctl start for FTP service")?;
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         let stdout = String::from_utf8_lossy(&output.stdout);
         bail!(
-            "No se pudo iniciar {} (código {:?}): {} {}",
+            "Failed to start {} (exit {:?}): {} {}",
             cfg.service_name,
             output.status.code(),
             stderr.trim(),
@@ -95,13 +95,13 @@ pub async fn stop_ftp(cfg: &FtpConfig) -> Result<()> {
         .arg(&cfg.service_name)
         .output()
         .await
-        .context("Error ejecutando sudo systemctl stop vsftpd")?;
+        .context("Failed to run sudo systemctl stop for FTP service")?;
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         let stdout = String::from_utf8_lossy(&output.stdout);
         bail!(
-            "No se pudo detener {} (código {:?}): {} {}",
+            "Failed to stop {} (exit {:?}): {} {}",
             cfg.service_name,
             output.status.code(),
             stderr.trim(),

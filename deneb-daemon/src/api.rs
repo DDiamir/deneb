@@ -98,7 +98,7 @@ async fn require_auth_middleware(
     if !verify_token(&expected, provided) {
         return (
             StatusCode::UNAUTHORIZED,
-            Json(json!({ "error": "Token de autenticación inválido o ausente" })),
+            Json(json!({ "error": "Invalid or missing authentication token" })),
         )
             .into_response();
     }
@@ -260,7 +260,7 @@ async fn restore_backup(
         .into_response(),
         Err(e) => {
             let msg = e.to_string();
-            let code = if msg.contains("OFFLINE") || msg.contains("bloqueada") {
+            let code = if msg.contains("OFFLINE") || msg.contains("locked") {
                 StatusCode::CONFLICT
             } else {
                 StatusCode::BAD_REQUEST
@@ -413,7 +413,7 @@ async fn put_properties(
         Ok(()) => Json(json!({ "ok": true })).into_response(),
         Err(e) => {
             let msg = e.to_string();
-            let code = if msg.contains("inválida") {
+            let code = if msg.contains("Invalid property key") {
                 StatusCode::BAD_REQUEST
             } else {
                 StatusCode::INTERNAL_SERVER_ERROR
@@ -506,7 +506,7 @@ async fn ws_handler(
     if !authorized {
         return (
             StatusCode::UNAUTHORIZED,
-            Json(json!({ "error": "Ticket o token WebSocket inválido o expirado" })),
+            Json(json!({ "error": "Invalid or expired WebSocket ticket or token" })),
         )
             .into_response();
     }
@@ -541,7 +541,7 @@ async fn handle_ws_connection(socket: WebSocket, state: AppState) {
                     match bcast {
                         Ok(ev) => ev,
                         Err(tokio::sync::broadcast::error::RecvError::Lagged(skipped)) => {
-                            debug!("Cliente WS atrasado ({} eventos omitidos); reenviando snapshot", skipped);
+                            debug!("WS client lagged ({} events skipped); resending snapshot", skipped);
                             send_state.build_ws_init().await
                         }
                         Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
@@ -562,7 +562,7 @@ async fn handle_ws_connection(socket: WebSocket, state: AppState) {
                 Message::Text(text) => {
                     if let Ok(WsClientMsg::Ping) = serde_json::from_str::<WsClientMsg>(&text) {
                         if direct_tx.try_send(WsEvent::Pong).is_err() {
-                            debug!("Canal unicast WS lleno o cerrado al responder ping");
+                            debug!("Unicast WS channel full or closed while replying to ping");
                         }
                     }
                 }

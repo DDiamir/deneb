@@ -7,7 +7,7 @@ use sysinfo::{MemoryRefreshKind, RefreshKind, System};
 
 pub const MIN_MEMORY_MB: u64 = 2048;
 pub const MIN_AUTO_RESTART_MINUTES: u64 = 2;
-pub const MAX_AUTO_RESTART_MINUTES: u64 = 525_600; // 1 año
+pub const MAX_AUTO_RESTART_MINUTES: u64 = 525_600; // 1 year
 pub const DEFAULT_AUTO_RESTART_MINUTES: u64 = 360; // 6 horas
 pub const MIN_MAX_BACKUPS: usize = 1;
 pub const DEFAULT_MAX_BACKUPS: usize = 2;
@@ -236,20 +236,20 @@ pub fn validate_memory_setting(raw: &str) -> Result<String> {
     let (num_part, suffix) = trimmed.split_at(trimmed.len().saturating_sub(1));
     let value: u64 = num_part
         .parse()
-        .map_err(|_| anyhow::anyhow!("Formato de memoria inválido '{}'. Usa valores como 'auto', '4G', '8G' o '4096M'.", raw))?;
+        .map_err(|_| anyhow::anyhow!("Invalid memory format '{}'. Use values like 'auto', '4G', '8G', or '4096M'.", raw))?;
 
     let (mb, norm_suffix) = match suffix {
         "M" | "m" => (value, 'M'),
         "G" | "g" => (value.saturating_mul(1024), 'G'),
         _ => bail!(
-            "Sufijo de memoria inválido en '{}'. Usa 'M' o 'G' (ej. '4096M', '8G') o 'auto'.",
+            "Invalid memory suffix in '{}'. Use 'M' or 'G' (e.g. '4096M', '8G') or 'auto'.",
             raw
         ),
     };
 
     if mb < MIN_MEMORY_MB {
         bail!(
-            "La memoria máxima (-Xmx) debe ser al menos {}M (2G) para ser compatible con -Xms2G.",
+            "Maximum memory (-Xmx) must be at least {}M (2G) to be compatible with -Xms2G.",
             MIN_MEMORY_MB
         );
     }
@@ -263,13 +263,13 @@ pub fn validate_auto_restart(enabled: bool, interval_minutes: u64) -> Result<u64
     if enabled {
         if interval_minutes < MIN_AUTO_RESTART_MINUTES {
             bail!(
-                "El intervalo de reinicio automático debe ser de al menos {} minutos cuando está activado.",
+                "Auto-restart interval must be at least {} minutes when enabled.",
                 MIN_AUTO_RESTART_MINUTES
             );
         }
         if interval_minutes > MAX_AUTO_RESTART_MINUTES {
             bail!(
-                "El intervalo de reinicio automático no puede superar {} minutos.",
+                "Auto-restart interval cannot exceed {} minutes.",
                 MAX_AUTO_RESTART_MINUTES
             );
         }
@@ -290,7 +290,7 @@ pub fn compute_next_restart_timestamp(now_unix_secs: u64, interval_minutes: u64)
 pub fn validate_max_backups(value: usize) -> Result<usize> {
     if !(MIN_MAX_BACKUPS..=MAX_MAX_BACKUPS).contains(&value) {
         bail!(
-            "El máximo de copias de seguridad (max_backups) debe estar entre {} y {}.",
+            "max_backups must be between {} and {}.",
             MIN_MAX_BACKUPS,
             MAX_MAX_BACKUPS
         );
@@ -345,17 +345,17 @@ impl AppConfig {
     pub fn ensure_directories(&self) -> Result<()> {
         fs::create_dir_all(&self.minecraft.data_dir).with_context(|| {
             format!(
-                "No se pudo crear el directorio de datos {}",
+                "Failed to create data directory {}",
                 self.minecraft.data_dir.display()
             )
         })?;
         let mods_dir = self.minecraft.data_dir.join("mods");
         fs::create_dir_all(&mods_dir).with_context(|| {
-            format!("No se pudo crear el directorio de mods {}", mods_dir.display())
+            format!("Failed to create mods directory {}", mods_dir.display())
         })?;
         fs::create_dir_all(&self.minecraft.backups_dir).with_context(|| {
             format!(
-                "No se pudo crear el directorio de backups {}",
+                "Failed to create backups directory {}",
                 self.minecraft.backups_dir.display()
             )
         })?;
@@ -393,7 +393,7 @@ impl AppConfig {
         if let Some(parent) = path.parent() {
             if !parent.as_os_str().is_empty() {
                 fs::create_dir_all(parent).with_context(|| {
-                    format!("No se pudo crear directorio {}", parent.display())
+                    format!("Failed to create directory {}", parent.display())
                 })?;
             }
         }
@@ -417,28 +417,28 @@ impl AppConfig {
             }
             let mut file = opts
                 .open(&tmp_path)
-                .with_context(|| format!("No se pudo crear {}", tmp_path.display()))?;
+                .with_context(|| format!("Failed to create {}", tmp_path.display()))?;
             file.write_all(serialized.as_bytes())
-                .with_context(|| format!("No se pudo escribir {}", tmp_path.display()))?;
+                .with_context(|| format!("Failed to write {}", tmp_path.display()))?;
             file.sync_all()
-                .with_context(|| format!("No se pudo sincronizar {}", tmp_path.display()))?;
+                .with_context(|| format!("Failed to sync {}", tmp_path.display()))?;
         }
 
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
             fs::set_permissions(&tmp_path, fs::Permissions::from_mode(0o600))
-                .with_context(|| format!("No se pudo fijar permisos 0600 en {}", tmp_path.display()))?;
+                .with_context(|| format!("Failed to set 0600 permissions on {}", tmp_path.display()))?;
         }
 
         fs::rename(&tmp_path, path)
-            .with_context(|| format!("No se pudo reemplazar {}", path.display()))?;
+            .with_context(|| format!("Failed to replace {}", path.display()))?;
 
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
             fs::set_permissions(path, fs::Permissions::from_mode(0o600))
-                .with_context(|| format!("No se pudo fijar permisos 0600 en {}", path.display()))?;
+                .with_context(|| format!("Failed to set 0600 permissions on {}", path.display()))?;
         }
 
         Ok(())
@@ -447,9 +447,9 @@ impl AppConfig {
     pub fn load_or_create(path: &Path) -> Result<(Self, bool)> {
         if path.exists() {
             let content = fs::read_to_string(path)
-                .with_context(|| format!("No se pudo leer {}", path.display()))?;
+                .with_context(|| format!("Failed to read {}", path.display()))?;
             let mut cfg: AppConfig = toml::from_str(&content)
-                .with_context(|| format!("Error de sintaxis TOML en {}", path.display()))?;
+                .with_context(|| format!("Invalid TOML syntax in {}", path.display()))?;
             cfg.expand_paths();
             Ok((cfg, false))
         } else {

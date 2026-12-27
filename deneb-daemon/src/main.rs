@@ -29,7 +29,7 @@ fn parse_cli_config_arg() -> Result<Option<PathBuf>> {
         match arg.as_str() {
             "-h" | "--help" => {
                 println!(
-                    "deneb-daemon {}\n\nUso:\n  deneb-daemon [--config <ruta>]\n\nOpciones:\n  -c, --config <ruta>  Ruta al archivo config.toml (por defecto: ~/.config/deneb-daemon/config.toml)\n  -h, --help           Muestra esta ayuda",
+                    "deneb-daemon {}\n\nUsage:\n  deneb-daemon [--config <path>]\n\nOptions:\n  -c, --config <path>  Path to config.toml (default: ~/.config/deneb-daemon/config.toml)\n  -h, --help           Show this help message",
                     env!("CARGO_PKG_VERSION")
                 );
                 std::process::exit(0);
@@ -37,18 +37,18 @@ fn parse_cli_config_arg() -> Result<Option<PathBuf>> {
             "-c" | "--config" => {
                 let val = args
                     .next()
-                    .ok_or_else(|| anyhow::anyhow!("Falta el valor para {}", arg))?;
+                    .ok_or_else(|| anyhow::anyhow!("Missing value for {}", arg))?;
                 config_path = Some(PathBuf::from(val));
             }
             other if other.starts_with("--config=") => {
                 let val = other.trim_start_matches("--config=");
                 if val.is_empty() {
-                    bail!("La ruta proporcionada en --config= está vacía");
+                    bail!("Empty path provided for --config=");
                 }
                 config_path = Some(PathBuf::from(val));
             }
             other => {
-                bail!("Argumento desconocido: '{}'. Usa --help para ver las opciones.", other);
+                bail!("Unknown argument: '{}'. Use --help to see available options.", other);
             }
         }
     }
@@ -71,21 +71,21 @@ async fn main() -> Result<()> {
     let (config, created) = AppConfig::load_or_create(&cfg_path)?;
 
     if let Err(e) = config.ensure_directories() {
-        warn!("No se pudieron crear todos los directorios iniciales: {}", e);
+        warn!("Failed to create some initial directories: {}", e);
     }
 
     if created {
         info!(
-            "Se generó una configuración inicial (0600) en {}. Consulta auth_token en ese archivo para conectarte desde deneb-ui.",
+            "Generated initial configuration (0600) at {}. Read auth_token from that file to connect from deneb-ui.",
             cfg_path.display()
         );
     } else {
-        info!("Configuración cargada desde {}", cfg_path.display());
+        info!("Configuration loaded from {}", cfg_path.display());
     }
 
     let bind_addr: SocketAddr = format!("{}:{}", config.server.bind_host, config.server.port)
         .parse()
-        .expect("Dirección bind_host:port inválida");
+        .expect("Invalid bind_host:port address");
     let effective_mem = config.effective_memory();
 
     let manager = ServerManager::new(cfg_path, config).await;
@@ -94,7 +94,7 @@ async fn main() -> Result<()> {
     let data_dir = manager.data_dir().await;
 
     info!(
-        "Directorio Minecraft: {} | RAM efectiva: -Xms2G -Xmx{} | JAR detectado: {:?} | Runtime: {} | FTP disponible: {}",
+        "Minecraft dir: {} | Effective RAM: -Xms2G -Xmx{} | Detected JAR: {:?} | Runtime: {} | FTP available: {}",
         data_dir.display(),
         effective_mem,
         detected.jar_name,
@@ -107,7 +107,7 @@ async fn main() -> Result<()> {
 
     let app = api::build_router(Arc::clone(&manager));
     let listener = TcpListener::bind(bind_addr).await?;
-    info!("deneb-daemon escuchando en http://{}", bind_addr);
+    info!("deneb-daemon listening on http://{}", bind_addr);
 
     axum::serve(listener, app)
         .with_graceful_shutdown(shutdown_signal(Arc::clone(&manager)))
@@ -139,8 +139,8 @@ async fn shutdown_signal(manager: Arc<ServerManager>) {
         _ = terminate => {},
     }
 
-    warn!("Señal de apagado recibida en deneb-daemon. Cerrando servidor Minecraft limpiamente si está activo...");
+    warn!("Shutdown signal received by deneb-daemon. Gracefully stopping Minecraft if running...");
     if let Err(e) = manager.stop_server().await {
-        warn!("Error cerrando Minecraft durante shutdown del daemon: {}", e);
+        warn!("Failed to stop Minecraft during daemon shutdown: {}", e);
     }
 }

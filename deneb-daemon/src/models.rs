@@ -36,6 +36,8 @@ pub struct MetricsSnapshot {
     pub host_disk_total_bytes: u64,
     #[serde(default)]
     pub host_disk_used_bytes: u64,
+    #[serde(default)]
+    pub storage_updated_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -63,6 +65,8 @@ pub struct BackupItem {
     pub size_bytes: u64,
     pub created_at: DateTime<Utc>,
     pub is_latest: bool,
+    #[serde(default)]
+    pub sha256: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

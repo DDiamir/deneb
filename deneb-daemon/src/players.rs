@@ -36,13 +36,13 @@ pub struct PlayersOverview {
 pub fn validate_player_name(name: &str) -> Result<String> {
     let trimmed = name.trim();
     if trimmed.is_empty() || trimmed.len() > 16 {
-        bail!("Nombre de jugador inválido (debe tener entre 1 y 16 caracteres)");
+        bail!("Invalid player name (must be between 1 and 16 characters)");
     }
     if !trimmed
         .chars()
         .all(|c| c.is_ascii_alphanumeric() || c == '_')
     {
-        bail!("Nombre de jugador inválido (solo letras, números y guion bajo)");
+        bail!("Invalid player name (letters, numbers, and underscores only)");
     }
     Ok(trimmed.to_string())
 }
@@ -111,7 +111,7 @@ pub async fn manage_whitelist(
                     .await?;
                 tokio::time::sleep(Duration::from_millis(500)).await;
             } else {
-                bail!("El servidor debe estar encendido para agregar jugadores a la whitelist (Minecraft resuelve su UUID automáticamente).");
+                bail!("The server must be online to add players to the whitelist (Minecraft resolves their UUID automatically).");
             }
         }
         "remove" => {
@@ -126,10 +126,10 @@ pub async fn manage_whitelist(
                 let mut entries = read_whitelist(&data_dir);
                 entries.retain(|e| !e.name.eq_ignore_ascii_case(&player));
                 let json = serde_json::to_string_pretty(&entries)?;
-                fs::write(&path, json).context("No se pudo actualizar whitelist.json")?;
+                fs::write(&path, json).context("Failed to update whitelist.json")?;
             }
         }
-        _ => bail!("Acción de whitelist no válida: usa 'add' o 'remove'"),
+        _ => bail!("Invalid whitelist action: use 'add' or 'remove'"),
     }
 
     Ok(get_players_overview(manager).await)
@@ -149,7 +149,7 @@ pub async fn manage_op(
                 manager.send_command(&format!("op {}", player)).await?;
                 tokio::time::sleep(Duration::from_millis(400)).await;
             } else {
-                bail!("El servidor debe estar encendido para dar OP a un jugador.");
+                bail!("The server must be online to grant OP to a player.");
             }
         }
         "deop" => {
@@ -162,10 +162,10 @@ pub async fn manage_op(
                 let mut entries = read_ops(&data_dir);
                 entries.retain(|e| !e.name.eq_ignore_ascii_case(&player));
                 let json = serde_json::to_string_pretty(&entries)?;
-                fs::write(&path, json).context("No se pudo actualizar ops.json")?;
+                fs::write(&path, json).context("Failed to update ops.json")?;
             }
         }
-        _ => bail!("Acción OP no válida: usa 'op' o 'deop'"),
+        _ => bail!("Invalid OP action: use 'op' or 'deop'"),
     }
 
     Ok(get_players_overview(manager).await)

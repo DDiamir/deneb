@@ -26,13 +26,13 @@ impl ServerManager {
             let rt = self.runtime.read().await;
             match rt.status {
                 ServerStatus::Online | ServerStatus::Starting => {
-                    bail!("El servidor ya está encendido o iniciando");
+                    bail!("Server is already running or starting");
                 }
                 ServerStatus::Stopping => {
-                    bail!("El servidor se está deteniendo, espera un momento");
+                    bail!("Server is currently stopping; please wait a moment");
                 }
                 ServerStatus::MaintenanceFtp => {
-                    bail!("El modo Mantenimiento (FTP) está activo. Desactívalo primero para iniciar Minecraft.");
+                    bail!("FTP Maintenance Mode is active. Disable it first to start Minecraft.");
                 }
                 ServerStatus::Offline => {}
             }
@@ -45,7 +45,7 @@ impl ServerManager {
         let fabric_info = detect_fabric_jar(&cfg.minecraft);
         let jar_name = fabric_info.jar_name.clone().ok_or_else(|| {
             anyhow!(
-                "No se encontró ningún JAR de Fabric (fabric-server-mc.*.jar o fabric-server-launch.jar) en {}. Instálalo primero desde la pestaña Versiones Fabric.",
+                "No Fabric JAR (fabric-server-mc.*.jar or fabric-server-launch.jar) found in {}. Install one first from the Fabric Versions tab.",
                 data_dir.display()
             )
         })?;
@@ -55,12 +55,12 @@ impl ServerManager {
 
         if !java_bin.exists() {
             let requirement = match java_major {
-                8 => "Eclipse Temurin 8 JRE (requerido para Minecraft 1.14 – 1.16.5)",
-                17 => "Eclipse Temurin 17 JRE (requerido para Minecraft 1.17 – 1.20.4)",
-                _ => "Eclipse Temurin 21 JRE (requerido para Minecraft >= 1.20.5)",
+                8 => "Eclipse Temurin 8 JRE (required for Minecraft 1.14 - 1.16.5)",
+                17 => "Eclipse Temurin 17 JRE (required for Minecraft 1.17 - 1.20.4)",
+                _ => "Eclipse Temurin 21 JRE (required for Minecraft >= 1.20.5)",
             };
             bail!(
-                "Falta {}: no se encontró el ejecutable de Java en {}. Instálalo en el servidor o ajusta la ruta en Ajustes → Servidor (Daemon).",
+                "Missing {}: Java executable not found at {}. Install it on the server or adjust the path in Settings -> Server (Daemon).",
                 requirement,
                 java_bin.display()
             );
@@ -91,7 +91,7 @@ impl ServerManager {
 
         let mut child = cmd.spawn().with_context(|| {
             format!(
-                "Error al lanzar Java ({}) con {}",
+                "Failed to spawn Java ({}) with {}",
                 java_bin.display(),
                 jar_path.display()
             )
@@ -205,18 +205,18 @@ impl ServerManager {
     pub async fn send_command(&self, raw_cmd: &str) -> Result<()> {
         let clean = raw_cmd.replace(['\r', '\n'], "").trim().to_string();
         if clean.is_empty() {
-            bail!("Comando vacío");
+            bail!("Command cannot be empty");
         }
 
         let mut rt = self.runtime.write().await;
         let stdin = rt
             .stdin
             .as_mut()
-            .ok_or_else(|| anyhow!("El servidor no está ejecutándose"))?;
+            .ok_or_else(|| anyhow!("Server is not running"))?;
         stdin
             .write_all(format!("{}\n", clean).as_bytes())
             .await
-            .context("Error escribiendo comando en stdin de Java")?;
+            .context("Failed to write command to Java stdin")?;
         stdin.flush().await.ok();
         drop(rt);
 
@@ -297,7 +297,7 @@ impl ServerManager {
         let _guard = self.lifecycle_lock.lock().await;
         let status = self.runtime.read().await.status;
         if status == ServerStatus::MaintenanceFtp {
-            bail!("El modo Mantenimiento (FTP) está activo. Desactívalo para reiniciar Minecraft.");
+            bail!("FTP Maintenance Mode is active. Disable it to restart Minecraft.");
         }
         if status != ServerStatus::Offline {
             self.stop_server_locked().await?;
@@ -310,7 +310,7 @@ impl ServerManager {
         let status = self.runtime.read().await.status;
         if status != ServerStatus::Offline {
             bail!(
-                "El servidor debe estar completamente detenido (OFFLINE) para crear una copia de seguridad. Estado actual: {:?}",
+                "Server must be completely stopped (OFFLINE) to create a backup. Current status: {:?}",
                 status
             );
         }
@@ -322,7 +322,7 @@ impl ServerManager {
 
         self.push_system_message(
             "INFO",
-            "Creating backup (.tar.gz) while server is stopped...",
+            "Creating backup (.tar.gz + SHA-256) while server is stopped...",
         )
         .await;
 
@@ -330,7 +330,7 @@ impl ServerManager {
             backups::create_backup_sync(&data_dir, &backups_dir, max_backups)
         })
         .await
-        .context("Error en el hilo de compresión de copia de seguridad")??;
+        .context("Backup compression task failed")??;
 
         self.push_system_message("INFO", format!("Backup completed: {}", item.filename))
             .await;
@@ -342,7 +342,7 @@ impl ServerManager {
         let _guard = self.lifecycle_lock.lock().await;
         let status = self.runtime.read().await.status;
         if status == ServerStatus::MaintenanceFtp {
-            bail!("El modo Mantenimiento (FTP) está activo. Desactívalo primero.");
+            bail!("FTP Maintenance Mode is active. Disable it first.");
         }
         if status != ServerStatus::Offline {
             self.stop_server_locked().await?;
@@ -356,7 +356,7 @@ impl ServerManager {
         let _guard = self.lifecycle_lock.lock().await;
         let status = self.runtime.read().await.status;
         if status == ServerStatus::MaintenanceFtp {
-            bail!("El modo Mantenimiento (FTP) está activo. Desactívalo para reiniciar Minecraft.");
+            bail!("FTP Maintenance Mode is active. Disable it to restart Minecraft.");
         }
         if status != ServerStatus::Offline {
             self.stop_server_locked().await?;
@@ -373,7 +373,7 @@ impl ServerManager {
         let restore_locked = self.runtime.read().await.restore_locked;
         let backups = tokio::task::spawn_blocking(move || backups::list_backups(&backups_dir))
             .await
-            .context("Error listando copias de seguridad")??;
+            .context("Failed to list backups")??;
         Ok(BackupsListResponse {
             backups,
             restore_locked,
@@ -389,10 +389,10 @@ impl ServerManager {
         };
 
         if status != ServerStatus::Offline {
-            bail!("El servidor debe estar completamente apagado (OFFLINE) para restaurar una copia de seguridad.");
+            bail!("Server must be completely stopped (OFFLINE) to restore a backup.");
         }
         if restore_locked {
-            bail!("Restauración bloqueada: debes iniciar el servidor al menos una vez antes de poder restaurar otra copia de seguridad.");
+            bail!("Restore is locked: start and run the server at least once before restoring another backup.");
         }
 
         let cfg = self.get_config().await;
@@ -403,11 +403,11 @@ impl ServerManager {
         self.push_system_message("WARN", format!("Restoring backup {}...", fname))
             .await;
 
-        tokio::task::spawn_blocking(move || {
+        let checksum_verified = tokio::task::spawn_blocking(move || {
             backups::restore_backup_sync(&data_dir, &backups_dir, &fname)
         })
         .await
-        .context("Error en el hilo de restauración")??;
+        .context("Backup restore task failed")??;
 
         {
             let mut rt = self.runtime.write().await;
@@ -415,14 +415,25 @@ impl ServerManager {
             rt.online_players.clear();
         }
 
-        self.push_system_message(
-            "INFO",
-            format!(
-                "Backup {} restored. Restore button locked until the next server startup.",
-                filename
-            ),
-        )
-        .await;
+        if checksum_verified {
+            self.push_system_message(
+                "INFO",
+                format!(
+                    "Backup {} verified (SHA-256) and restored. Restore button locked until the next server startup.",
+                    filename
+                ),
+            )
+            .await;
+        } else {
+            self.push_system_message(
+                "WARN",
+                format!(
+                    "Backup {} restored without .sha256 sidecar (legacy archive). Restore button locked until the next server startup.",
+                    filename
+                ),
+            )
+            .await;
+        }
         self.broadcast_status().await;
         Ok(())
     }
@@ -435,7 +446,7 @@ impl ServerManager {
 
         tokio::task::spawn_blocking(move || backups::delete_backup(&backups_dir, &fname))
             .await
-            .context("Error eliminando copia de seguridad")??;
+            .context("Failed to delete backup")??;
 
         self.push_system_message("INFO", format!("Backup deleted: {}", filename))
             .await;
@@ -446,7 +457,7 @@ impl ServerManager {
         let _guard = self.lifecycle_lock.lock().await;
 
         if !self.refresh_ftp_available().await {
-            bail!("Modo Mantenimiento no disponible: falta instalar vsftpd o configurar la regla NOPASSWD en sudoers en el servidor.");
+            bail!("FTP Maintenance Mode is unavailable: install vsftpd and configure the NOPASSWD sudoers rule on the server.");
         }
 
         let status = self.runtime.read().await.status;

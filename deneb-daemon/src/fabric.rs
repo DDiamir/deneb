@@ -56,7 +56,7 @@ fn validate_version_segment(s: &str, label: &str) -> Result<String> {
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '+'))
     {
-        bail!("Versión de {} inválida: '{}'", label, s);
+        bail!("Invalid {} version: '{}'", label, s);
     }
     Ok(trimmed.to_string())
 }
@@ -93,7 +93,7 @@ pub async fn fetch_fabric_versions(manager: &ServerManager) -> Result<FabricVers
                 .await
         }
     )
-    .context("Error consultando meta.fabricmc.net")?;
+    .context("Failed to query meta.fabricmc.net")?;
 
     Ok(FabricVersionsResponse {
         installed: manager.detect_installed_fabric().await,
@@ -112,7 +112,7 @@ pub async fn update_fabric_server(
     let current_status = manager.runtime.read().await.status;
     if current_status != ServerStatus::Offline {
         bail!(
-            "El servidor debe estar completamente detenido (OFFLINE) antes de actualizar Fabric. Estado actual: {:?}",
+            "The server must be completely stopped (OFFLINE) before updating Fabric. Current status: {:?}",
             current_status
         );
     }
@@ -128,7 +128,7 @@ pub async fn update_fabric_server(
                 .get(format!("{}/installer", FABRIC_META_BASE))
                 .send()
                 .await
-                .context("Error consultando instaladores de Fabric")?
+                .context("Failed to query Fabric installer versions")?
                 .error_for_status()?
                 .json::<Vec<InstallerVersion>>()
                 .await?;
@@ -137,7 +137,7 @@ pub async fn update_fabric_server(
                 .find(|i| i.stable)
                 .or_else(|| installers.first())
                 .map(|i| i.version.clone())
-                .ok_or_else(|| anyhow!("No se encontraron versiones de Fabric Installer"))?
+                .ok_or_else(|| anyhow!("No Fabric installer versions found"))?
         }
     };
 
@@ -166,21 +166,21 @@ pub async fn update_fabric_server(
         .get(&download_url)
         .send()
         .await
-        .with_context(|| format!("Error descargando {}", download_url))?
+        .with_context(|| format!("Failed to download {}", download_url))?
         .error_for_status()
-        .with_context(|| format!("Fabric Meta devolvió error para {}", download_url))?;
+        .with_context(|| format!("Fabric Meta returned an error for {}", download_url))?;
 
-    let bytes = resp.bytes().await.context("Error leyendo bytes del JAR")?;
+    let bytes = resp.bytes().await.context("Failed to read JAR bytes")?;
     if bytes.len() < 1024 || &bytes[0..2] != b"PK" {
-        bail!("El archivo descargado desde Fabric Meta no es un JAR válido");
+        bail!("Downloaded file from Fabric Meta is not a valid JAR");
     }
 
     fs::create_dir_all(&data_dir)
-        .with_context(|| format!("No se pudo asegurar directorio {}", data_dir.display()))?;
+        .with_context(|| format!("Failed to ensure directory {}", data_dir.display()))?;
 
     let tmp_path = data_dir.join(format!(".{}.download", jar_name));
     fs::write(&tmp_path, &bytes)
-        .with_context(|| format!("No se pudo escribir archivo temporal {}", tmp_path.display()))?;
+        .with_context(|| format!("Failed to write temporary file {}", tmp_path.display()))?;
 
     // 3. Remove previous fabric-server-mc.*.jar files
     if let Ok(entries) = fs::read_dir(&data_dir) {
@@ -202,7 +202,7 @@ pub async fn update_fabric_server(
     // 4. Move new JAR into place
     let final_path = data_dir.join(&jar_name);
     fs::rename(&tmp_path, &final_path)
-        .with_context(|| format!("No se pudo guardar {}", final_path.display()))?;
+        .with_context(|| format!("Failed to save {}", final_path.display()))?;
 
     let (_, java_label) = select_java_for_mc(Some(&mc_version), &cfg.minecraft);
     manager
