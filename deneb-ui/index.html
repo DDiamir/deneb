@@ -560,50 +560,52 @@
 
               <details class="card motd-card" id="motd-builder-details" open>
                 <summary class="motd-card-summary">MOTD Builder &amp; Preview</summary>
-                <div class="motd-preview-box" id="motd-preview-box">
-                  <img src="/icon.png" alt="Server icon" class="motd-preview-icon" />
-                  <div class="motd-preview-body">
-                    <div class="motd-preview-meta">
-                      <span class="motd-preview-name" id="motd-preview-name">Minecraft Server</span>
-                      <span class="motd-preview-players" id="motd-preview-players">0/20</span>
+                <div class="motd-card-body">
+                  <div class="motd-preview-box" id="motd-preview-box">
+                    <img src="/icon.png" alt="Server icon" class="motd-preview-icon" />
+                    <div class="motd-preview-body">
+                      <div class="motd-preview-meta">
+                        <span class="motd-preview-name" id="motd-preview-name">Minecraft Server</span>
+                        <span class="motd-preview-players" id="motd-preview-players">0/20</span>
+                      </div>
+                      <div class="motd-preview-lines" id="motd-preview"></div>
                     </div>
-                    <div class="motd-preview-lines" id="motd-preview"></div>
                   </div>
-                </div>
 
-                <div class="motd-toolbar">
-                  <div class="motd-toolbar-left">
-                    <div class="motd-color-palette" id="motd-color-palette" role="group" aria-label="MOTD colors"></div>
-                    <span class="motd-toolbar-divider" aria-hidden="true"></span>
-                    <div class="motd-format-toolbar" id="motd-format-toolbar" role="group" aria-label="MOTD formatting"></div>
+                  <div class="motd-toolbar">
+                    <div class="motd-toolbar-left">
+                      <div class="motd-color-palette" id="motd-color-palette" role="group" aria-label="MOTD colors"></div>
+                      <span class="motd-toolbar-divider" aria-hidden="true"></span>
+                      <div class="motd-format-toolbar" id="motd-format-toolbar" role="group" aria-label="MOTD formatting"></div>
+                    </div>
+                    <button type="button" class="btn btn-ghost btn-sm" id="btn-motd-clear-fmt">Strip Formatting</button>
                   </div>
-                  <button type="button" class="btn btn-ghost btn-sm" id="btn-motd-clear-fmt">Strip Formatting</button>
-                </div>
 
-                <div class="motd-lines-stack">
-                  <label class="motd-line-row" for="motd-line-1">
-                    <span class="motd-line-label">Line 1</span>
-                    <input
-                      type="text"
-                      id="motd-line-1"
-                      class="input input-sm"
-                      placeholder="Line 1 (supports § or &amp; codes)"
-                    />
-                  </label>
-                  <label class="motd-line-row" for="motd-line-2">
-                    <span class="motd-line-label">Line 2</span>
-                    <input
-                      type="text"
-                      id="motd-line-2"
-                      class="input input-sm"
-                      placeholder="Line 2 (optional)"
-                    />
-                  </label>
-                </div>
+                  <div class="motd-lines-stack">
+                    <label class="motd-line-row" for="motd-line-1">
+                      <span class="motd-line-label">Line 1</span>
+                      <input
+                        type="text"
+                        id="motd-line-1"
+                        class="input input-sm"
+                        placeholder="Line 1 (supports § or &amp; codes)"
+                      />
+                    </label>
+                    <label class="motd-line-row" for="motd-line-2">
+                      <span class="motd-line-label">Line 2</span>
+                      <input
+                        type="text"
+                        id="motd-line-2"
+                        class="input input-sm"
+                        placeholder="Line 2 (optional)"
+                      />
+                    </label>
+                  </div>
 
-                <div class="motd-footer">
-                  <span class="muted-text motd-footer-hint">Applies after server restart.</span>
-                  <button type="button" class="btn btn-primary btn-sm" id="btn-save-motd">Save MOTD</button>
+                  <div class="motd-footer">
+                    <span class="muted-text motd-footer-hint">Applies after server restart.</span>
+                    <button type="button" class="btn btn-primary btn-sm" id="btn-save-motd">Save MOTD</button>
+                  </div>
                 </div>
               </details>
 
