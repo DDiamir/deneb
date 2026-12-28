@@ -486,6 +486,9 @@
 
             <!-- Subtab: Mods & Datapacks -->
             <div class="subpanel active" id="subpanel-mods">
+              <div class="mods-ftp-banner">
+                Manage or upload files for both Mods and Datapacks via Maintenance Mode (FTP). Datapacks can only be disabled from the UI.
+              </div>
               <div class="mods-datapacks-layout">
                 <div class="mods-section">
                   <div class="mods-section-header">
@@ -523,9 +526,6 @@
                       placeholder="Search datapack..."
                     />
                   </div>
-                  <p class="muted-text datapacks-hint">
-                    Disable only — re-enable or manage files via Maintenance Mode (FTP).
-                  </p>
                   <div class="table-wrap">
                     <table class="data-table">
                       <thead>
@@ -572,29 +572,38 @@
                 </div>
 
                 <div class="motd-toolbar">
-                  <div class="motd-color-palette" id="motd-color-palette" role="group" aria-label="MOTD colors"></div>
-                  <div class="motd-format-toolbar" id="motd-format-toolbar" role="group" aria-label="MOTD formatting"></div>
+                  <div class="motd-toolbar-left">
+                    <div class="motd-color-palette" id="motd-color-palette" role="group" aria-label="MOTD colors"></div>
+                    <span class="motd-toolbar-divider" aria-hidden="true"></span>
+                    <div class="motd-format-toolbar" id="motd-format-toolbar" role="group" aria-label="MOTD formatting"></div>
+                  </div>
                   <button type="button" class="btn btn-ghost btn-sm" id="btn-motd-clear-fmt">Strip Formatting</button>
                 </div>
 
-                <div class="motd-lines-grid">
-                  <input
-                    type="text"
-                    id="motd-line-1"
-                    class="input input-sm"
-                    placeholder="Line 1 (supports § or &amp; codes)"
-                  />
-                  <input
-                    type="text"
-                    id="motd-line-2"
-                    class="input input-sm"
-                    placeholder="Line 2 (optional)"
-                  />
+                <div class="motd-lines-stack">
+                  <label class="motd-line-row" for="motd-line-1">
+                    <span class="motd-line-label">Line 1</span>
+                    <input
+                      type="text"
+                      id="motd-line-1"
+                      class="input input-sm"
+                      placeholder="Line 1 (supports § or &amp; codes)"
+                    />
+                  </label>
+                  <label class="motd-line-row" for="motd-line-2">
+                    <span class="motd-line-label">Line 2</span>
+                    <input
+                      type="text"
+                      id="motd-line-2"
+                      class="input input-sm"
+                      placeholder="Line 2 (optional)"
+                    />
+                  </label>
                 </div>
 
-                <div class="motd-encoded-row">
-                  <span class="muted-text">server.properties:</span>
-                  <code id="motd-encoded-preview">A Minecraft Server</code>
+                <div class="motd-footer">
+                  <span class="muted-text motd-footer-hint">Applies after server restart.</span>
+                  <button type="button" class="btn btn-primary btn-sm" id="btn-save-motd">Save MOTD</button>
                 </div>
               </details>
 

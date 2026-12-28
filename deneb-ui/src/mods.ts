@@ -1,5 +1,5 @@
 import { recordHistory } from "./history";
-import { syncMotdBuilderFromRaw, wireMotdBuilder } from "./motd";
+import { encodePropertiesMotd, syncMotdBuilderFromRaw, wireMotdBuilder } from "./motd";
 import { getActiveProfile, state } from "./state";
 import { $, askConfirm, notifyStatusChanged, runApiAction, showToast } from "./ui";
 
@@ -204,6 +204,22 @@ export function renderProperties(): void {
   syncMotdBuilderFromRaw(motdVal, getMotdPreviewMeta());
 }
 
+function syncEncodedMotdIntoProperties(encoded: string): void {
+  const existing = state.properties.find((p) => p.key === "motd");
+  if (existing) {
+    existing.value = encoded;
+  } else {
+    state.properties.push({ key: "motd", value: encoded });
+  }
+
+  const motdInput = document.querySelector<HTMLInputElement>(
+    '#props-table-body input[data-prop-key="motd"]',
+  );
+  if (motdInput) {
+    motdInput.value = encoded;
+  }
+}
+
 export function wireModsAndPropertiesEvents(): void {
   // Subtabs (Mods & Datapacks / Properties)
   document.querySelectorAll<HTMLButtonElement>(".subtab-btn[data-subtab]").forEach((btn) => {
@@ -223,21 +239,25 @@ export function wireModsAndPropertiesEvents(): void {
   $("props-filter").addEventListener("input", renderProperties);
 
   wireMotdBuilder((encoded) => {
-    const existing = state.properties.find((p) => p.key === "motd");
-    if (existing) {
-      existing.value = encoded;
-    } else {
-      state.properties.push({ key: "motd", value: encoded });
-    }
+    syncEncodedMotdIntoProperties(encoded);
     state.propertiesDirty = true;
     $("props-dirty-hint").textContent = "Unsaved changes";
+  });
 
-    const motdInput = document.querySelector<HTMLInputElement>(
-      '#props-table-body input[data-prop-key="motd"]',
+  $("btn-save-motd").addEventListener("click", () => {
+    const encoded = encodePropertiesMotd(
+      $<HTMLInputElement>("motd-line-1").value,
+      $<HTMLInputElement>("motd-line-2").value,
     );
-    if (motdInput) {
-      motdInput.value = encoded;
-    }
+    syncEncodedMotdIntoProperties(encoded);
+    void runApiAction(async (c) => {
+      await c.saveProperties(state.properties);
+      state.propertiesDirty = false;
+      renderProperties();
+      notifyStatusChanged();
+      recordHistory("config", "Saved MOTD", encoded || "(empty)", "success");
+      showToast("Saved MOTD to server.properties (restart to apply)", "success");
+    });
   });
 
   $("btn-reset-properties").addEventListener("click", async () => {
