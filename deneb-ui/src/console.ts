@@ -53,14 +53,18 @@ function updateConsoleCountLabel(shown: number, total: number): void {
     shown === total ? `${total} ${total === 1 ? "line" : "lines"}` : `${shown} / ${total} lines`;
 }
 
-function createConsoleLineEl(line: ConsoleLine): HTMLDivElement {
-  const row = document.createElement("div");
-  row.className = `console-line level-${line.level} stream-${line.stream}`;
+const LEADING_TIMESTAMP_RE =
+  /^\s*(?:\[(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,3})?\]|(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,3})?)(?=$|\s|\[)/;
 
-  const ts = document.createElement("span");
-  ts.className = "console-line-ts";
-  const d = new Date(line.timestamp);
-  ts.textContent = Number.isNaN(d.getTime())
+export interface FormattedConsoleLine {
+  prefixTs: string;
+  text: string;
+  copyText: string;
+}
+
+function formatEventTimestamp(timestamp: string): string {
+  const d = new Date(timestamp);
+  return Number.isNaN(d.getTime())
     ? ""
     : d.toLocaleTimeString([], {
         hour12: false,
@@ -68,12 +72,51 @@ function createConsoleLineEl(line: ConsoleLine): HTMLDivElement {
         minute: "2-digit",
         second: "2-digit",
       });
+}
+
+export function formatConsoleLine(line: ConsoleLine): FormattedConsoleLine {
+  const text = line.text;
+  if (LEADING_TIMESTAMP_RE.test(text)) {
+    return { prefixTs: "", text, copyText: text };
+  }
+  const prefixTs = formatEventTimestamp(line.timestamp);
+  const copyText = prefixTs ? (text ? `${prefixTs} ${text}` : prefixTs) : text;
+  return { prefixTs, text, copyText };
+}
+
+function getSelectedSliceWithin(range: Range, el: Element): string {
+  if (!range.intersectsNode(el)) return "";
+  const sub = document.createRange();
+  sub.selectNodeContents(el);
+  if (range.compareBoundaryPoints(Range.START_TO_END, sub) <= 0) return "";
+  if (range.compareBoundaryPoints(Range.END_TO_START, sub) >= 0) return "";
+  if (range.compareBoundaryPoints(Range.START_TO_START, sub) > 0) {
+    sub.setStart(range.startContainer, range.startOffset);
+  }
+  if (range.compareBoundaryPoints(Range.END_TO_END, sub) < 0) {
+    sub.setEnd(range.endContainer, range.endOffset);
+  }
+  return sub.toString();
+}
+
+function createConsoleLineEl(line: ConsoleLine): HTMLDivElement {
+  const formatted = formatConsoleLine(line);
+  const row = document.createElement("div");
+  row.className = `console-line level-${line.level} stream-${line.stream}`;
+  row.dataset.copyText = formatted.copyText;
+
+  if (formatted.prefixTs) {
+    const ts = document.createElement("span");
+    ts.className = "console-line-ts";
+    ts.textContent = formatted.prefixTs;
+    row.append(ts);
+  }
 
   const text = document.createElement("span");
   text.className = "console-line-text";
-  text.textContent = line.text;
+  text.textContent = formatted.text;
 
-  row.append(ts, text);
+  row.append(text);
   return row;
 }
 
@@ -175,6 +218,34 @@ export function wireConsoleEvents(): void {
   $("btn-console-clear").addEventListener("click", () => {
     state.consoleLines = [];
     renderConsoleFull();
+  });
+
+  const consoleOutput = $("console-output");
+  consoleOutput.addEventListener("copy", (e) => {
+    const selection = window.getSelection();
+    if (!selection || selection.isCollapsed || selection.rangeCount === 0 || !e.clipboardData) {
+      return;
+    }
+    const range = selection.getRangeAt(0);
+    if (!consoleOutput.contains(range.commonAncestorContainer)) {
+      return;
+    }
+
+    const copiedLines: string[] = [];
+    consoleOutput.querySelectorAll<HTMLElement>(".console-line").forEach((row) => {
+      if (!range.intersectsNode(row)) return;
+      const tsEl = row.querySelector(".console-line-ts");
+      const textEl = row.querySelector(".console-line-text");
+      const tsPart = tsEl ? getSelectedSliceWithin(range, tsEl) : "";
+      const textPart = textEl ? getSelectedSliceWithin(range, textEl) : "";
+      if (!tsPart && !textPart) return;
+      copiedLines.push(tsPart && textPart ? `${tsPart} ${textPart}` : tsPart || textPart);
+    });
+
+    if (copiedLines.length > 0) {
+      e.preventDefault();
+      e.clipboardData.setData("text/plain", copiedLines.join("\n"));
+    }
   });
 
   // Quick In-Game Announcement bar (reuses POST /api/server/command)

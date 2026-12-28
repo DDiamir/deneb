@@ -125,7 +125,6 @@
   font-variant-numeric: tabular-nums;
   color: #64748b;
   flex-shrink: 0;
-  user-select: none;
 }
 
 .console-line-text {
