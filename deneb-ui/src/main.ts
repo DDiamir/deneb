@@ -6,7 +6,12 @@ import {
   renderBackupsPanel,
   wireBackupsAndAutoRestartEvents,
 } from "./backups";
-import { appendConsoleLine, renderConsoleFull, wireConsoleEvents } from "./console";
+import {
+  appendConsoleLine,
+  onConsoleTabActivated,
+  renderConsoleFull,
+  wireConsoleEvents,
+} from "./console";
 import { loadFabricVersions, wireFabricEvents } from "./fabric";
 import { loadHistoryStore, recordHistory, renderHistory, wireHistoryEvents } from "./history";
 import { hydrateIcons } from "./icons";
@@ -46,7 +51,9 @@ function switchMainTab(target: string): void {
     p.classList.toggle("active", p.id === `panel-${target}`);
   });
 
-  if (target === "history") {
+  if (target === "console") {
+    onConsoleTabActivated();
+  } else if (target === "history") {
     renderHistory();
   } else if (target === "players" && state.client) {
     void state.client.getPlayers().then((p) => {
@@ -176,7 +183,7 @@ function resetServerRuntimeView(): void {
   state.fabricVersions = null;
   state.daemonConfig = null;
   resetMetricsDisplay();
-  renderConsoleFull();
+  renderConsoleFull({ resetScrollState: true });
   renderPlayers();
   renderMods();
   renderProperties();
@@ -383,7 +390,7 @@ function handleWsEvent(ev: WsEvent): void {
       state.consoleLines = ev.console_history.slice(-MAX_RENDERED_LINES);
       renderMetrics(ev.metrics);
       renderStatusAndControls();
-      renderConsoleFull();
+      renderConsoleFull({ resetScrollState: true });
       renderPlayers();
       break;
     case "console_line":

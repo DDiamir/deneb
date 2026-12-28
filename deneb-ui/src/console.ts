@@ -120,7 +120,95 @@ function createConsoleLineEl(line: ConsoleLine): HTMLDivElement {
   return row;
 }
 
-export function renderConsoleFull(): void {
+const BOTTOM_THRESHOLD_PX = 24;
+let userScrolledUp = false;
+let savedScrollTop: number | null = null;
+let pendingScrollOnShow = false;
+let pendingScrollRaf1: number | null = null;
+let pendingScrollRaf2: number | null = null;
+let ignoringLayoutScroll = false;
+
+function isAutoscrollChecked(): boolean {
+  return $<HTMLInputElement>("console-autoscroll").checked;
+}
+
+function shouldAutoScroll(): boolean {
+  return isAutoscrollChecked() && !userScrolledUp;
+}
+
+function isNearConsoleBottom(container: HTMLElement): boolean {
+  return container.scrollHeight - container.scrollTop - container.clientHeight <= BOTTOM_THRESHOLD_PX;
+}
+
+function cancelPendingScroll(): void {
+  if (pendingScrollRaf1 !== null) {
+    window.cancelAnimationFrame(pendingScrollRaf1);
+    pendingScrollRaf1 = null;
+  }
+  if (pendingScrollRaf2 !== null) {
+    window.cancelAnimationFrame(pendingScrollRaf2);
+    pendingScrollRaf2 = null;
+  }
+  ignoringLayoutScroll = false;
+}
+
+function applyScrollToBottomNow(container: HTMLElement): boolean {
+  if (container.clientHeight === 0) {
+    pendingScrollOnShow = true;
+    return false;
+  }
+  container.scrollTop = container.scrollHeight;
+  pendingScrollOnShow = false;
+  userScrolledUp = false;
+  savedScrollTop = null;
+  return true;
+}
+
+function scheduleScrollToBottom(): void {
+  cancelPendingScroll();
+  const container = $("console-output");
+  if (container.clientHeight === 0) {
+    pendingScrollOnShow = true;
+    return;
+  }
+  ignoringLayoutScroll = true;
+  applyScrollToBottomNow(container);
+  pendingScrollRaf1 = window.requestAnimationFrame(() => {
+    pendingScrollRaf1 = null;
+    applyScrollToBottomNow(container);
+    pendingScrollRaf2 = window.requestAnimationFrame(() => {
+      pendingScrollRaf2 = null;
+      applyScrollToBottomNow(container);
+      ignoringLayoutScroll = false;
+    });
+  });
+}
+
+export function onConsoleTabActivated(): void {
+  const container = $("console-output");
+  if (pendingScrollOnShow || shouldAutoScroll()) {
+    pendingScrollOnShow = false;
+    userScrolledUp = false;
+    savedScrollTop = null;
+    scheduleScrollToBottom();
+  } else if (userScrolledUp && savedScrollTop !== null) {
+    const targetTop = savedScrollTop;
+    window.requestAnimationFrame(() => {
+      if (container.clientHeight > 0 && userScrolledUp) {
+        container.scrollTop = Math.min(targetTop, container.scrollHeight);
+      }
+    });
+  }
+}
+
+export function renderConsoleFull(options?: { resetScrollState?: boolean }): void {
+  if (options?.resetScrollState) {
+    cancelPendingScroll();
+    userScrolledUp = false;
+    savedScrollTop = null;
+    pendingScrollOnShow = false;
+  }
+
   const container = $("console-output");
   const rawFilter = $<HTMLInputElement>("console-filter").value;
   const compiled = compileConsoleSearch(rawFilter);
@@ -138,12 +226,13 @@ export function renderConsoleFull(): void {
   container.appendChild(frag);
   updateConsoleCountLabel(shown, state.consoleLines.length);
 
-  if ($<HTMLInputElement>("console-autoscroll").checked) {
-    container.scrollTop = container.scrollHeight;
+  if (shouldAutoScroll()) {
+    scheduleScrollToBottom();
   }
 }
 
 export function appendConsoleLine(line: ConsoleLine): void {
+  const follow = shouldAutoScroll();
   state.consoleLines.push(line);
   if (state.consoleLines.length > MAX_RENDERED_LINES) {
     state.consoleLines.shift();
@@ -165,8 +254,8 @@ export function appendConsoleLine(line: ConsoleLine): void {
 
   updateConsoleCountLabel(container.childElementCount, state.consoleLines.length);
 
-  if ($<HTMLInputElement>("console-autoscroll").checked) {
-    container.scrollTop = container.scrollHeight;
+  if (follow) {
+    scheduleScrollToBottom();
   }
 }
 
@@ -214,13 +303,40 @@ export function wireConsoleEvents(): void {
     renderConsoleFull();
   });
 
-  $("console-filter").addEventListener("input", renderConsoleFull);
+  $("console-filter").addEventListener("input", () => renderConsoleFull());
   $("btn-console-clear").addEventListener("click", () => {
     state.consoleLines = [];
-    renderConsoleFull();
+    renderConsoleFull({ resetScrollState: true });
+  });
+
+  $<HTMLInputElement>("console-autoscroll").addEventListener("change", (e) => {
+    if ((e.target as HTMLInputElement).checked) {
+      userScrolledUp = false;
+      savedScrollTop = null;
+      scheduleScrollToBottom();
+    }
   });
 
   const consoleOutput = $("console-output");
+  consoleOutput.addEventListener(
+    "wheel",
+    () => {
+      if (pendingScrollRaf1 !== null || pendingScrollRaf2 !== null) {
+        cancelPendingScroll();
+      }
+    },
+    { passive: true },
+  );
+  consoleOutput.addEventListener("scroll", () => {
+    if (consoleOutput.clientHeight === 0 || ignoringLayoutScroll) return;
+    if (isNearConsoleBottom(consoleOutput)) {
+      userScrolledUp = false;
+      savedScrollTop = null;
+    } else {
+      userScrolledUp = true;
+      savedScrollTop = consoleOutput.scrollTop;
+    }
+  });
   consoleOutput.addEventListener("copy", (e) => {
     const selection = window.getSelection();
     if (!selection || selection.isCollapsed || selection.rangeCount === 0 || !e.clipboardData) {
