@@ -120,6 +120,115 @@ pub fn apply_properties_preserving_comments(existing: &str, entries: &[PropertyE
     result
 }
 
+pub fn default_minecraft_properties() -> Vec<PropertyEntry> {
+    const DEFAULTS: &[(&str, &str)] = &[
+        ("accepts-transfers", "false"),
+        ("allow-flight", "false"),
+        ("allow-nether", "true"),
+        ("broadcast-console-to-ops", "true"),
+        ("broadcast-rcon-to-ops", "true"),
+        ("bug-report-link", ""),
+        ("difficulty", "easy"),
+        ("enable-command-block", "false"),
+        ("enable-jmx-monitoring", "false"),
+        ("enable-query", "false"),
+        ("enable-rcon", "false"),
+        ("enable-status", "true"),
+        ("enforce-secure-profile", "true"),
+        ("enforce-whitelist", "false"),
+        ("entity-broadcast-range-percentage", "100"),
+        ("force-gamemode", "false"),
+        ("function-permission-level", "2"),
+        ("gamemode", "survival"),
+        ("generate-structures", "true"),
+        ("generator-settings", "{}"),
+        ("hardcore", "false"),
+        ("hide-online-players", "false"),
+        ("initial-disabled-packs", ""),
+        ("initial-enabled-packs", "vanilla"),
+        ("level-name", "world"),
+        ("level-seed", ""),
+        ("level-type", r"minecraft\:normal"),
+        ("log-ips", "true"),
+        ("max-chained-neighbor-updates", "1000000"),
+        ("max-players", "20"),
+        ("max-tick-time", "60000"),
+        ("max-world-size", "29999984"),
+        ("motd", "A Minecraft Server"),
+        ("network-compression-threshold", "256"),
+        ("online-mode", "true"),
+        ("op-permission-level", "4"),
+        ("pause-when-empty-seconds", "60"),
+        ("player-idle-timeout", "0"),
+        ("prevent-proxy-connections", "false"),
+        ("pvp", "true"),
+        ("query.port", "25565"),
+        ("rate-limit", "0"),
+        ("rcon.password", ""),
+        ("rcon.port", "25575"),
+        ("region-file-compression", "deflate"),
+        ("require-resource-pack", "false"),
+        ("resource-pack", ""),
+        ("resource-pack-id", ""),
+        ("resource-pack-prompt", ""),
+        ("resource-pack-sha1", ""),
+        ("server-ip", ""),
+        ("server-port", "25565"),
+        ("simulation-distance", "10"),
+        ("spawn-monsters", "true"),
+        ("spawn-protection", "16"),
+        ("sync-chunk-writes", "true"),
+        ("text-filtering-config", ""),
+        ("text-filtering-version", "0"),
+        ("use-native-transport", "true"),
+        ("view-distance", "10"),
+        ("white-list", "false"),
+    ];
+
+    DEFAULTS
+        .iter()
+        .map(|(k, v)| PropertyEntry {
+            key: (*k).to_string(),
+            value: (*v).to_string(),
+        })
+        .collect()
+}
+
+/// Backs up the existing `server.properties` to `server.properties.bak` (if present)
+/// and atomically replaces `server.properties` with standard Minecraft defaults.
+pub fn reset_properties_to_defaults(data_dir: &Path) -> Result<Vec<PropertyEntry>> {
+    let defaults = default_minecraft_properties();
+    for entry in &defaults {
+        validate_property_key(&entry.key)?;
+    }
+
+    fs::create_dir_all(data_dir)
+        .with_context(|| format!("Failed to create {}", data_dir.display()))?;
+
+    let path = data_dir.join("server.properties");
+    if path.exists() {
+        let backup_path = data_dir.join("server.properties.bak");
+        fs::copy(&path, &backup_path)
+            .with_context(|| format!("Failed to back up {}", path.display()))?;
+    }
+
+    let mut content = String::from("#Minecraft server properties\n");
+    for entry in &defaults {
+        content.push_str(&entry.key);
+        content.push('=');
+        content.push_str(&entry.value);
+        content.push('\n');
+    }
+
+    let tmp_path = data_dir.join("server.properties.tmp");
+    fs::write(&tmp_path, content)
+        .with_context(|| format!("Failed to write {}", tmp_path.display()))?;
+    fs::rename(&tmp_path, &path)
+        .with_context(|| format!("Failed to replace {}", path.display()))?;
+
+    Ok(defaults)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -170,5 +279,38 @@ mod tests {
             ],
         );
         assert_eq!(out, "motd=Hello\n");
+    }
+
+    #[test]
+    fn test_reset_properties_creates_backup_and_writes_defaults() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let data_dir = std::env::temp_dir().join(format!("deneb_props_reset_{}", nanos));
+        fs::create_dir_all(&data_dir).unwrap();
+
+        let original = "#Custom\nmotd=Custom MOTD\ndifficulty=hard\nserver-port=25599\n";
+        fs::write(data_dir.join("server.properties"), original).unwrap();
+
+        let defaults = reset_properties_to_defaults(&data_dir).unwrap();
+        assert!(!defaults.is_empty());
+
+        let backup = fs::read_to_string(data_dir.join("server.properties.bak")).unwrap();
+        assert_eq!(backup, original);
+
+        let read_back = read_properties(&data_dir).unwrap();
+        assert_eq!(read_back, defaults);
+        assert!(read_back
+            .iter()
+            .any(|e| e.key == "motd" && e.value == "A Minecraft Server"));
+        assert!(read_back
+            .iter()
+            .any(|e| e.key == "server-port" && e.value == "25565"));
+        assert!(read_back
+            .iter()
+            .any(|e| e.key == "difficulty" && e.value == "easy"));
+
+        let _ = fs::remove_dir_all(&data_dir);
     }
 }

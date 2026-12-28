@@ -4,6 +4,7 @@ import type {
   BackupItem,
   ConsoleLine,
   DaemonConfigResponse,
+  DatapackItem,
   EndpointProbeResult,
   FabricVersionsResponse,
   FtpInfo,
@@ -57,6 +58,8 @@ export interface AppState {
   historyIndex: number;
   players: PlayersOverview;
   mods: ModItem[];
+  datapacks: DatapackItem[];
+  datapacksWorldName: string;
   properties: PropertyEntry[];
   propertiesDirty: boolean;
   fabricVersions: FabricVersionsResponse | null;
@@ -116,6 +119,8 @@ export const state: AppState = {
   historyIndex: -1,
   players: { online: [], whitelist: [], ops: [] },
   mods: [],
+  datapacks: [],
+  datapacksWorldName: "world",
   properties: [],
   propertiesDirty: false,
   fabricVersions: null,

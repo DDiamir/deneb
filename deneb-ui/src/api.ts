@@ -5,6 +5,8 @@ import type {
   BackupsListResponse,
   CreateInstanceResponse,
   DaemonConfigResponse,
+  DatapackItem,
+  DatapacksListResponse,
   EndpointProbeResult,
   FabricUpdateResponse,
   FabricVersionsResponse,
@@ -411,6 +413,14 @@ export class DaemonClient {
     });
   }
 
+  async resetProperties(): Promise<PropertyEntry[]> {
+    const data = await this.request<{ ok: boolean; entries: PropertyEntry[] }>(
+      "/api/properties/reset",
+      { method: "POST" },
+    );
+    return data.entries;
+  }
+
   async listMods(): Promise<ModItem[]> {
     const data = await this.request<{ mods: ModItem[] }>("/api/mods");
     return data.mods;
@@ -420,6 +430,17 @@ export class DaemonClient {
     return this.request("/api/mods/toggle", {
       method: "POST",
       body: JSON.stringify({ filename }),
+    });
+  }
+
+  listDatapacks(): Promise<DatapacksListResponse> {
+    return this.request("/api/datapacks");
+  }
+
+  disableDatapack(name: string): Promise<DatapackItem> {
+    return this.request("/api/datapacks/disable", {
+      method: "POST",
+      body: JSON.stringify({ name }),
     });
   }
 

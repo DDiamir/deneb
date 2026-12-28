@@ -47,6 +47,7 @@ Deneb/
 │       ├── api.rs
 │       ├── backups.rs
 │       ├── config.rs
+│       ├── datapacks.rs
 │       ├── fabric.rs
 │       ├── ftp.rs
 │       ├── instances.rs
@@ -82,6 +83,7 @@ Deneb/
 │   │   ├── icons.ts
 │   │   ├── main.ts
 │   │   ├── mods.ts
+│   │   ├── motd.ts
 │   │   ├── overview.ts
 │   │   ├── players.ts
 │   │   ├── settings.ts
@@ -144,8 +146,9 @@ Deneb/
 - `src/ftp.rs`: `check_ftp_available` (verifica unidad/binario de `vsftpd` y permisos `sudo -n -l` sin efectos secundarios), `start_ftp` y `stop_ftp`.
 - `src/monitor.rs`: Tarea `tokio` cada 2 s con `System::new_with_specifics(...)` y reutilización de `Disks` que recopila CPU % del host, RAM total/usada del host, RAM RSS del PID Java y uptime; ejecuta en segundo plano (cada 30 s, sin bloquear el tick de 2 s) el cálculo del tamaño de `data_dir` y el espacio ocupado/total del disco del host.
 - `src/players.rs`: Lectura de `whitelist.json` y `ops.json`, validación estricta de nombres de jugador y ejecución de `kick`, `whitelist add/remove` y `op/deop`.
-- `src/properties.rs`: Lectura (devolviendo `[]` si el archivo aún no existe) y escritura atómica de `server.properties` preservando comentarios, líneas en blanco y orden original.
+- `src/properties.rs`: Lectura (devolviendo `[]` si el archivo aún no existe), escritura atómica preservando comentarios/orden y restauración a defaults estándar de Minecraft (`reset_properties_to_defaults`, respaldando previamente `server.properties.bak`).
 - `src/mods.rs`: Listado y activación/desactivación (`.jar` ↔ `.jar.disabled`) de mods en `mods/` con protección contra path traversal (la carga/eliminación de archivos se gestiona vía Modo Mantenimiento FTP).
+- `src/datapacks.rs`: Listado de datapacks del mundo activo (`<level-name>/datapacks` y `datapacks_disabled`, soportando `.zip` y carpetas con `pack.mcmeta`) y deshabilitación segura exclusivamente (mueve a `<world>/datapacks_disabled`, sin endpoints de habilitar, subir ni borrar).
 - `src/fabric.rs`: Consulta a `meta.fabricmc.net/v2/versions/{game,loader,installer}`, descarga del JAR autocontenido y reemplazo seguro (solo en estado `OFFLINE`).
 
 #### `deneb-ui/`
@@ -209,8 +212,11 @@ Deneb/
 | `POST` | `/api/players/op` | Gestiona operadores. Body: `{"action": "op"\|"deop", "player": "..."}`. |
 | `GET` | `/api/properties` | Lee `server.properties` (devuelve `entries: []` si no existe). |
 | `PUT` | `/api/properties` | Guarda `server.properties` preservando comentarios. Body: `{"entries": [...]}`. |
+| `POST` | `/api/properties/reset` | Respalda `server.properties` en `server.properties.bak` (si existe) y restaura los valores por defecto estándar de Minecraft. |
 | `GET` | `/api/mods` | Lista `.jar` y `.jar.disabled` en `mods/` → `{"mods": [...]}`. |
 | `POST` | `/api/mods/toggle` | Renombra `.jar` ↔ `.jar.disabled`. Body: `{"filename": "..."}`. |
+| `GET` | `/api/datapacks` | Lista datapacks del mundo activo (`<level-name>/datapacks` y `datapacks_disabled`) → `{"world_name", "datapacks": [...]}`. |
+| `POST` | `/api/datapacks/disable` | Deshabilita exclusivamente un datapack moviéndolo a `<world>/datapacks_disabled`. Body: `{"name": "..."}`. |
 | `GET` | `/api/fabric/versions` | Consulta `meta.fabricmc.net` y devuelve `{installed, game, loader, installer}`. |
 | `POST` | `/api/fabric/update` | Requiere `OFFLINE`; descarga y reemplaza el JAR Fabric desde `meta.fabricmc.net`. Body: `{"mc_version", "loader_version", "installer_version?"}`. |
 

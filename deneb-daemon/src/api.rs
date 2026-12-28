@@ -1,4 +1,5 @@
 use crate::config::{host_total_ram_mb, relative_to_home, verify_token};
+use crate::datapacks;
 use crate::fabric::{self, FabricUpdateRequest};
 use crate::instances;
 use crate::minecraft::{detect_fabric_jar, is_eula_accepted, ServerManager};
@@ -47,8 +48,11 @@ pub fn build_router(state: AppState) -> Router {
         .route("/players/whitelist", post(manage_whitelist))
         .route("/players/op", post(manage_op))
         .route("/properties", get(get_properties).put(put_properties))
+        .route("/properties/reset", post(reset_properties))
         .route("/mods", get(list_mods))
         .route("/mods/toggle", post(toggle_mod))
+        .route("/datapacks", get(list_datapacks))
+        .route("/datapacks/disable", post(disable_datapack))
         .route("/fabric/versions", get(get_fabric_versions))
         .route("/fabric/update", post(update_fabric))
         .layer(middleware::from_fn_with_state(
@@ -423,6 +427,14 @@ async fn put_properties(
     }
 }
 
+async fn reset_properties(State(state): State<AppState>) -> Response {
+    let data_dir = state.data_dir().await;
+    match properties::reset_properties_to_defaults(&data_dir) {
+        Ok(entries) => Json(json!({ "ok": true, "entries": entries })).into_response(),
+        Err(e) => api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
+    }
+}
+
 async fn list_mods(State(state): State<AppState>) -> Response {
     let data_dir = state.data_dir().await;
     match mods::list_mods(&data_dir) {
@@ -439,6 +451,30 @@ struct ToggleModBody {
 async fn toggle_mod(State(state): State<AppState>, Json(body): Json<ToggleModBody>) -> Response {
     let data_dir = state.data_dir().await;
     match mods::toggle_mod(&data_dir, &body.filename) {
+        Ok(item) => Json(item).into_response(),
+        Err(e) => api_error(StatusCode::BAD_REQUEST, e),
+    }
+}
+
+async fn list_datapacks(State(state): State<AppState>) -> Response {
+    let data_dir = state.data_dir().await;
+    match datapacks::list_datapacks(&data_dir) {
+        Ok(resp) => Json(resp).into_response(),
+        Err(e) => api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
+    }
+}
+
+#[derive(Deserialize)]
+struct DisableDatapackBody {
+    name: String,
+}
+
+async fn disable_datapack(
+    State(state): State<AppState>,
+    Json(body): Json<DisableDatapackBody>,
+) -> Response {
+    let data_dir = state.data_dir().await;
+    match datapacks::disable_datapack(&data_dir, &body.name) {
         Ok(item) => Json(item).into_response(),
         Err(e) => api_error(StatusCode::BAD_REQUEST, e),
     }

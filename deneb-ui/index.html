@@ -478,32 +478,67 @@
           <section class="tab-panel" id="panel-mods-props">
             <div class="subtabs-bar">
               <div class="subtabs">
-                <button class="subtab-btn active" data-subtab="mods">Mods Manager (.jar)</button>
+                <button class="subtab-btn active" data-subtab="mods">Mods &amp; Datapacks</button>
                 <button class="subtab-btn" data-subtab="properties">server.properties</button>
               </div>
               <button class="btn btn-ghost btn-sm" id="btn-reload-mods-props">Reload</button>
             </div>
 
-            <!-- Subtab: Mods -->
+            <!-- Subtab: Mods & Datapacks -->
             <div class="subpanel active" id="subpanel-mods">
-              <div class="mods-toolbar">
-                <input
-                  type="text"
-                  id="mods-filter"
-                  class="input input-sm"
-                  placeholder="Search mod..."
-                />
-              </div>
-              <div class="table-wrap">
-                <table class="data-table">
-                  <thead>
-                    <tr>
-                      <th>Mod</th>
-                      <th class="text-right">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody id="mods-table-body"></tbody>
-                </table>
+              <div class="mods-datapacks-layout">
+                <div class="mods-section">
+                  <div class="mods-section-header">
+                    <h3>Mods (.jar)</h3>
+                    <input
+                      type="text"
+                      id="mods-filter"
+                      class="input input-sm"
+                      placeholder="Search mod..."
+                    />
+                  </div>
+                  <div class="table-wrap">
+                    <table class="data-table">
+                      <thead>
+                        <tr>
+                          <th>Mod</th>
+                          <th class="text-right">Action</th>
+                        </tr>
+                      </thead>
+                      <tbody id="mods-table-body"></tbody>
+                    </table>
+                  </div>
+                </div>
+
+                <div class="mods-section">
+                  <div class="mods-section-header">
+                    <div class="mods-section-title">
+                      <h3>World Datapacks</h3>
+                      <span class="badge" id="datapacks-world-badge">world/datapacks</span>
+                    </div>
+                    <input
+                      type="text"
+                      id="datapacks-filter"
+                      class="input input-sm"
+                      placeholder="Search datapack..."
+                    />
+                  </div>
+                  <p class="muted-text datapacks-hint">
+                    Disable only — re-enable or manage files via Maintenance Mode (FTP).
+                  </p>
+                  <div class="table-wrap">
+                    <table class="data-table">
+                      <thead>
+                        <tr>
+                          <th>Datapack</th>
+                          <th style="width: 96px">Type</th>
+                          <th class="text-right" style="width: 120px">Action</th>
+                        </tr>
+                      </thead>
+                      <tbody id="datapacks-table-body"></tbody>
+                    </table>
+                  </div>
+                </div>
               </div>
             </div>
 
@@ -518,9 +553,51 @@
                 />
                 <div class="props-actions">
                   <span class="muted-text" id="props-dirty-hint"></span>
+                  <button class="btn btn-secondary btn-sm" id="btn-reset-properties">Reset Defaults</button>
                   <button class="btn btn-primary btn-sm" id="btn-save-properties">Save server.properties</button>
                 </div>
               </div>
+
+              <details class="card motd-card" id="motd-builder-details" open>
+                <summary class="motd-card-summary">MOTD Builder &amp; Preview</summary>
+                <div class="motd-preview-box" id="motd-preview-box">
+                  <img src="/icon.png" alt="Server icon" class="motd-preview-icon" />
+                  <div class="motd-preview-body">
+                    <div class="motd-preview-meta">
+                      <span class="motd-preview-name" id="motd-preview-name">Minecraft Server</span>
+                      <span class="motd-preview-players" id="motd-preview-players">0/20</span>
+                    </div>
+                    <div class="motd-preview-lines" id="motd-preview"></div>
+                  </div>
+                </div>
+
+                <div class="motd-toolbar">
+                  <div class="motd-color-palette" id="motd-color-palette" role="group" aria-label="MOTD colors"></div>
+                  <div class="motd-format-toolbar" id="motd-format-toolbar" role="group" aria-label="MOTD formatting"></div>
+                  <button type="button" class="btn btn-ghost btn-sm" id="btn-motd-clear-fmt">Strip Formatting</button>
+                </div>
+
+                <div class="motd-lines-grid">
+                  <input
+                    type="text"
+                    id="motd-line-1"
+                    class="input input-sm"
+                    placeholder="Line 1 (supports § or &amp; codes)"
+                  />
+                  <input
+                    type="text"
+                    id="motd-line-2"
+                    class="input input-sm"
+                    placeholder="Line 2 (optional)"
+                  />
+                </div>
+
+                <div class="motd-encoded-row">
+                  <span class="muted-text">server.properties:</span>
+                  <code id="motd-encoded-preview">A Minecraft Server</code>
+                </div>
+              </details>
+
               <div class="table-wrap">
                 <table class="data-table">
                   <thead>

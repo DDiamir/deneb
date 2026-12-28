@@ -1,6 +1,7 @@
 mod api;
 mod backups;
 mod config;
+mod datapacks;
 mod fabric;
 mod ftp;
 mod instances;

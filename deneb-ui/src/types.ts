@@ -223,6 +223,20 @@ export interface ModItem {
   modified_at: string | null;
 }
 
+export interface DatapackItem {
+  name: string;
+  display_name: string;
+  kind: "zip" | "directory" | string;
+  enabled: boolean;
+  size_bytes: number;
+  modified_at: string | null;
+}
+
+export interface DatapacksListResponse {
+  world_name: string;
+  datapacks: DatapackItem[];
+}
+
 export interface FabricVersionItem {
   version: string;
   stable: boolean;
