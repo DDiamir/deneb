@@ -13,10 +13,15 @@ import type {
   JavaRuntimeInfo,
   JavaRuntimesResponse,
   ModItem,
+  PaperBuildsResponse,
   PlayersOverview,
   PluginItem,
   PropertyEntry,
   ServerProfile,
+  SoftwareInstallRequest,
+  SoftwareInstallResponse,
+  SoftwareUninstallResponse,
+  SoftwareVersionsResponse,
   StatusResponse,
   UpdateDaemonConfigRequest,
 } from "./types";
@@ -492,5 +497,24 @@ export class DaemonClient {
         installer_version: installer_version || null,
       }),
     });
+  }
+
+  getSoftwareVersions(): Promise<SoftwareVersionsResponse> {
+    return this.request("/api/software/versions");
+  }
+
+  getPaperBuilds(mcVersion: string): Promise<PaperBuildsResponse> {
+    return this.request(`/api/software/paper/${encodeURIComponent(mcVersion)}/builds`);
+  }
+
+  installSoftware(req: SoftwareInstallRequest): Promise<SoftwareInstallResponse> {
+    return this.request("/api/software/install", {
+      method: "POST",
+      body: JSON.stringify(req),
+    });
+  }
+
+  uninstallSoftware(): Promise<SoftwareUninstallResponse> {
+    return this.request("/api/software", { method: "DELETE" });
   }
 }

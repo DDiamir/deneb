@@ -5,7 +5,9 @@ mod parser;
 
 pub use auto_restart::spawn_auto_restart_task;
 pub use fabric_detect::{
-    detect_fabric_jar, is_eula_accepted, java_major_from_label, select_java_for_mc,
+    detect_fabric_jar, detect_server_software, is_eula_accepted, is_fabric_supported_mc_version,
+    java_major_from_label, read_engine_manifest, required_java_major_for_mc, select_java_for_mc,
+    ENGINE_MANIFEST_FILENAME,
 };
 pub use parser::CONSOLE_BUFFER_CAPACITY;
 
@@ -92,7 +94,7 @@ impl ServerManager {
         rt.restore_locked = backups::is_restore_locked(&config.minecraft.backups_dir);
 
         let http_client = reqwest::Client::builder()
-            .user_agent("deneb-daemon/0.1.0")
+            .user_agent("deneb-daemon/0.1.0 (https://github.com/DDiamir/deneb)")
             .timeout(Duration::from_secs(120))
             .build()
             .expect("failed to build reqwest client");

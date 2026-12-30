@@ -4,11 +4,12 @@ use crate::fabric::{self, FabricUpdateRequest};
 use crate::instances;
 use crate::java_runtimes;
 use crate::minecraft::{detect_fabric_jar, is_eula_accepted, ServerManager};
-use crate::models::{ServerStatus, UpdateDaemonConfigRequest, WsEvent};
+use crate::models::{ServerStatus, SoftwareInstallRequest, UpdateDaemonConfigRequest, WsEvent};
 use crate::mods;
 use crate::players;
 use crate::plugins;
 use crate::properties::{self, PropertyEntry};
+use crate::software;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Path as AxumPath, Query, Request, State};
 use axum::http::header::{HeaderName, CONTENT_TYPE};
@@ -63,6 +64,10 @@ pub fn build_router(state: AppState) -> Router {
         .route("/datapacks/disable", post(disable_datapack))
         .route("/fabric/versions", get(get_fabric_versions))
         .route("/fabric/update", post(update_fabric))
+        .route("/software/versions", get(get_software_versions))
+        .route("/software/paper/{mc_version}/builds", get(get_paper_builds))
+        .route("/software/install", post(install_software))
+        .route("/software", delete(uninstall_software))
         .layer(middleware::from_fn_with_state(
             state.clone(),
             require_auth_middleware,
@@ -578,6 +583,70 @@ async fn update_fabric(
     Json(req): Json<FabricUpdateRequest>,
 ) -> Response {
     match fabric::update_fabric_server(&state, req).await {
+        Ok(resp) => Json(resp).into_response(),
+        Err(e) => {
+            let msg = e.to_string();
+            let code = if msg.contains("OFFLINE") {
+                StatusCode::CONFLICT
+            } else {
+                StatusCode::INTERNAL_SERVER_ERROR
+            };
+            api_error(code, msg)
+        }
+    }
+}
+
+async fn get_software_versions(State(state): State<AppState>) -> Response {
+    match software::fetch_software_versions(&state).await {
+        Ok(resp) => Json(resp).into_response(),
+        Err(e) => api_error(StatusCode::BAD_GATEWAY, e),
+    }
+}
+
+async fn get_paper_builds(
+    State(state): State<AppState>,
+    AxumPath(mc_version): AxumPath<String>,
+) -> Response {
+    match software::fetch_paper_builds(&state, &mc_version).await {
+        Ok(resp) => Json(resp).into_response(),
+        Err(e) => {
+            let msg = e.to_string();
+            let code = if msg.contains("Invalid") {
+                StatusCode::BAD_REQUEST
+            } else {
+                StatusCode::BAD_GATEWAY
+            };
+            api_error(code, msg)
+        }
+    }
+}
+
+async fn install_software(
+    State(state): State<AppState>,
+    Json(req): Json<SoftwareInstallRequest>,
+) -> Response {
+    match software::install_software(&state, req).await {
+        Ok(resp) => Json(resp).into_response(),
+        Err(e) => {
+            let msg = e.to_string();
+            let code = if msg.contains("OFFLINE") {
+                StatusCode::CONFLICT
+            } else if msg.contains("Invalid")
+                || msg.contains("only supported")
+                || msg.contains("not found")
+                || msg.contains("does not provide")
+            {
+                StatusCode::BAD_REQUEST
+            } else {
+                StatusCode::INTERNAL_SERVER_ERROR
+            };
+            api_error(code, msg)
+        }
+    }
+}
+
+async fn uninstall_software(State(state): State<AppState>) -> Response {
+    match software::uninstall_software(&state).await {
         Ok(resp) => Json(resp).into_response(),
         Err(e) => {
             let msg = e.to_string();

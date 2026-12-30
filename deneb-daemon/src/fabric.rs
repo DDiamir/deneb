@@ -1,11 +1,14 @@
-use crate::minecraft::{select_java_for_mc, ServerManager};
-use crate::models::{InstalledFabricInfo, ServerStatus};
+use crate::minecraft::{
+    required_java_major_for_mc, select_java_for_mc, ServerManager,
+};
+use crate::models::{EngineManifest, EngineType, InstalledFabricInfo, ServerStatus};
+use crate::software::write_engine_manifest;
 use anyhow::{anyhow, bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::sync::Arc;
 
-const FABRIC_META_BASE: &str = "https://meta.fabricmc.net/v2/versions";
+pub const FABRIC_META_BASE: &str = "https://meta.fabricmc.net/v2/versions";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GameVersion {
@@ -47,7 +50,7 @@ pub struct FabricUpdateResponse {
     pub installed: InstalledFabricInfo,
 }
 
-fn validate_version_segment(s: &str, label: &str) -> Result<String> {
+pub fn validate_version_segment(s: &str, label: &str) -> Result<String> {
     let trimmed = s.trim();
     if trimmed.is_empty()
         || trimmed.len() > 64
@@ -199,10 +202,29 @@ pub async fn update_fabric_server(
         }
     }
 
-    // 4. Move new JAR into place
+    // 4. Move new JAR into place and persist .deneb-engine.json manifest
     let final_path = data_dir.join(&jar_name);
     fs::rename(&tmp_path, &final_path)
         .with_context(|| format!("Failed to save {}", final_path.display()))?;
+
+    let java_major = required_java_major_for_mc(Some(&mc_version));
+    let manifest = EngineManifest {
+        engine: EngineType::Fabric,
+        mc_version: mc_version.clone(),
+        build: Some(loader_version.clone()),
+        jar_filename: jar_name.clone(),
+        java_major,
+        loader_version: Some(loader_version),
+        launcher_version: Some(installer_version),
+    };
+    if let Err(e) = write_engine_manifest(&data_dir, &manifest) {
+        manager
+            .push_system_message(
+                "WARN",
+                format!("Could not write .deneb-engine.json manifest: {}", e),
+            )
+            .await;
+    }
 
     let (_, java_label) = select_java_for_mc(Some(&mc_version), &cfg.minecraft);
     manager

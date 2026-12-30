@@ -1,4 +1,4 @@
-use super::fabric_detect::{detect_fabric_jar, filter_jvm_args_for_java, java_major_from_label};
+use super::fabric_detect::{detect_server_software, filter_jvm_args_for_java, java_major_from_label};
 use super::ServerManager;
 use crate::backups;
 use crate::config::relative_to_home;
@@ -42,16 +42,24 @@ impl ServerManager {
         cfg.ensure_directories()?;
         let data_dir = &cfg.minecraft.data_dir;
 
-        let fabric_info = detect_fabric_jar(&cfg.minecraft);
-        let jar_name = fabric_info.jar_name.clone().ok_or_else(|| {
+        let software_info = detect_server_software(&cfg.minecraft);
+        let jar_name = software_info.jar_name.clone().ok_or_else(|| {
             anyhow!(
-                "No Fabric JAR (fabric-server-mc.*.jar or fabric-server-launch.jar) found in {}. Install one first from the Fabric Versions tab.",
+                "No server JAR found in {}. Install Vanilla, Paper, or Fabric from the Server Software tab.",
                 data_dir.display()
             )
         })?;
+        let engine_label = software_info
+            .engine
+            .map(|e| e.display_name())
+            .unwrap_or("Minecraft");
         let jar_path = data_dir.join(&jar_name);
-        let java_bin = PathBuf::from(&fabric_info.selected_java_bin);
-        let java_major = java_major_from_label(&fabric_info.selected_java_label);
+        let java_bin = PathBuf::from(&software_info.selected_java_bin);
+        let java_major = if software_info.selected_java_major > 0 {
+            software_info.selected_java_major
+        } else {
+            java_major_from_label(&software_info.selected_java_label)
+        };
 
         if !java_bin.exists() {
             let requirement = match java_major {
@@ -84,9 +92,10 @@ impl ServerManager {
             .kill_on_drop(false);
 
         info!(
-            "Starting Fabric ({}) with {} ({}) and memory -Xms2G -Xmx{}",
+            "Starting {} ({}) with {} ({}) and memory -Xms2G -Xmx{}",
+            engine_label,
             jar_name,
-            fabric_info.selected_java_label,
+            software_info.selected_java_label,
             java_bin.display(),
             mem
         );
@@ -123,8 +132,8 @@ impl ServerManager {
         self.push_system_message(
             "INFO",
             format!(
-                "Launching {} with {} (RAM -Xms2G -Xmx{}, PID {:?})",
-                jar_name, fabric_info.selected_java_label, mem, pid
+                "Launching {} ({}) with {} (RAM -Xms2G -Xmx{}, PID {:?})",
+                engine_label, jar_name, software_info.selected_java_label, mem, pid
             ),
         )
         .await;

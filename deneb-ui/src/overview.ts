@@ -383,43 +383,66 @@ export function renderStatusAndControls(): void {
     ftpBanner.classList.add("hidden");
   }
 
-  // Installed Fabric Info
+  // Installed Server Software Info
   const info = state.installedFabric;
-  const fabricCurrentCard = $("fabric-current-card");
-  const fabricInstalledBadge = $("fabric-installed-badge");
+  const softwareCurrentCard = $("software-current-card");
+  const softwareInstalledBadge = $("software-installed-badge");
   const overviewFabricEl = $("overview-fabric-text");
   const overviewJavaEl = $("overview-java-text");
+  const engineLabel =
+    info?.engine === "vanilla"
+      ? "Vanilla"
+      : info?.engine === "paper"
+        ? "Paper"
+        : info?.engine === "fabric"
+          ? "Fabric"
+          : null;
+
   if (info) {
     const mc = info.mc_version ? `MC ${info.mc_version}` : "No JAR";
-    $("fabric-meta-pill").textContent = `${mc} · ${info.selected_java_label} · ${state.memory}`;
-    overviewFabricEl.textContent = info.mc_version
-      ? `MC ${info.mc_version}${info.loader_version ? ` · Loader ${info.loader_version}` : ""}`
-      : "No Fabric JAR installed";
-    overviewFabricEl.className = info.mc_version ? "summary-val-strong" : "summary-val-warn";
+    const enginePrefix = engineLabel ? `${engineLabel} · ` : "";
+    $("fabric-meta-pill").textContent = `${enginePrefix}${mc} · ${info.selected_java_label} · ${state.memory}`;
+
+    const buildText =
+      info.engine === "paper" && info.build
+        ? `Build #${info.build}`
+        : info.engine === "fabric" && info.loader_version
+          ? `Loader ${info.loader_version}`
+          : info.build || info.loader_version || "--";
+
+    overviewFabricEl.textContent = info.jar_name
+      ? `${engineLabel ? `${engineLabel} ` : ""}${info.mc_version ?? ""}${buildText !== "--" ? ` · ${buildText}` : ""}`.trim()
+      : "No server JAR installed";
+    overviewFabricEl.className = info.jar_name ? "summary-val-strong" : "summary-val-warn";
     overviewJavaEl.textContent = info.selected_java_label;
     overviewJavaEl.className = "summary-val-tech";
-    $("fabric-cur-jar").textContent = info.jar_name ?? "Not detected";
-    $("fabric-cur-mc").textContent = info.mc_version ?? "--";
-    $("fabric-cur-loader").textContent = info.loader_version ?? "--";
-    $("fabric-cur-launcher").textContent = info.launcher_version ?? "--";
-    $("fabric-cur-java").textContent = `${info.selected_java_label} (${info.selected_java_bin})`;
-    fabricCurrentCard.classList.toggle("fabric-missing", !info.jar_name);
+    $("software-cur-engine").textContent = engineLabel ?? "--";
+    $("software-cur-mc").textContent = info.mc_version ?? "--";
+    $("software-cur-build").textContent = buildText;
+    $("software-cur-jar").textContent = info.jar_name ?? "Not detected";
+    $("software-cur-java").textContent = `${info.selected_java_label} (${info.selected_java_bin})`;
+    softwareCurrentCard.classList.toggle("fabric-missing", !info.jar_name);
     if (info.jar_name) {
-      fabricInstalledBadge.textContent = "Installed";
-      fabricInstalledBadge.className = "badge fabric-installed-badge fabric-installed-ok";
+      softwareInstalledBadge.textContent = "Installed";
+      softwareInstalledBadge.className = "badge fabric-installed-badge fabric-installed-ok";
     } else {
-      fabricInstalledBadge.textContent = "Not Installed";
-      fabricInstalledBadge.className = "badge fabric-installed-badge fabric-installed-missing";
+      softwareInstalledBadge.textContent = "Not Installed";
+      softwareInstalledBadge.className = "badge fabric-installed-badge fabric-installed-missing";
     }
   } else {
-    $("fabric-meta-pill").textContent = "Minecraft Server · Fabric";
+    $("fabric-meta-pill").textContent = "Minecraft Server";
     overviewFabricEl.textContent = "--";
     overviewFabricEl.className = "summary-val-muted";
     overviewJavaEl.textContent = "--";
     overviewJavaEl.className = "summary-val-muted";
-    fabricCurrentCard.classList.add("fabric-missing");
-    fabricInstalledBadge.textContent = "Not Installed";
-    fabricInstalledBadge.className = "badge fabric-installed-badge fabric-installed-missing";
+    $("software-cur-engine").textContent = "--";
+    $("software-cur-mc").textContent = "--";
+    $("software-cur-build").textContent = "--";
+    $("software-cur-jar").textContent = "--";
+    $("software-cur-java").textContent = "--";
+    softwareCurrentCard.classList.add("fabric-missing");
+    softwareInstalledBadge.textContent = "Not Installed";
+    softwareInstalledBadge.className = "badge fabric-installed-badge fabric-installed-missing";
   }
 
   // Update overview player summary
@@ -436,15 +459,18 @@ export function renderStatusAndControls(): void {
     renderMetrics(state.latestMetrics);
   }
 
-  // Fabric updater guard
-  const warning = $("fabric-running-warning");
-  const btnUpdate = $<HTMLButtonElement>("btn-fabric-update");
+  // Server software install / uninstall guard
+  const warning = $("software-running-warning");
+  const btnInstall = $<HTMLButtonElement>("btn-software-install");
+  const btnUninstall = $<HTMLButtonElement>("btn-software-uninstall");
   if (st !== "OFFLINE") {
     warning.classList.remove("hidden");
-    btnUpdate.disabled = true;
+    btnInstall.disabled = true;
+    btnUninstall.disabled = true;
   } else {
     warning.classList.add("hidden");
-    btnUpdate.disabled = !connected || state.busyAction;
+    btnInstall.disabled = !connected || state.busyAction;
+    btnUninstall.disabled = !connected || state.busyAction || !state.serverJarPresent;
   }
 
   renderAutoRestartBadge();
@@ -479,8 +505,8 @@ export function wireOverviewAndPowerEvents(switchMainTab: (target: string) => vo
   // Server Controls (with guided clean-server / EULA check)
   $("btn-start").addEventListener("click", async () => {
     if (!state.serverJarPresent) {
-      showToast("Install a version from the Fabric Versions tab first.", "warn");
-      switchMainTab("fabric");
+      showToast("Install an engine from the Server Software tab first.", "warn");
+      switchMainTab("software");
       return;
     }
 
@@ -502,7 +528,7 @@ export function wireOverviewAndPowerEvents(switchMainTab: (target: string) => vo
           "eula=true written and server started",
           "success",
         );
-        showToast("EULA accepted. Starting Minecraft Fabric server...", "success");
+        showToast("EULA accepted. Starting Minecraft server...", "success");
       });
       return;
     }
@@ -510,7 +536,7 @@ export function wireOverviewAndPowerEvents(switchMainTab: (target: string) => vo
     await runApiAction(async (c) => {
       await c.startServer();
       recordHistory("power", "Start requested", "Manual server start", "success");
-      showToast("Starting Minecraft Fabric server...", "success");
+      showToast("Starting Minecraft server...", "success");
     });
   });
 

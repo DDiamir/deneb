@@ -596,34 +596,50 @@
   letter-spacing: 0.05em;
 }
 
-#fabric-cur-jar {
+#software-cur-jar {
   color: #a7f3d0;
   background: rgba(16, 185, 129, 0.12);
   border: 1px solid rgba(16, 185, 129, 0.3);
   padding: 2px 7px;
 }
 
-#fabric-cur-mc {
+#software-cur-mc {
   color: #34d399;
   font-weight: 700;
   font-size: 13px;
 }
 
-#fabric-cur-loader {
+#software-cur-engine {
   color: #93c5fd;
-  font-weight: 600;
+  font-weight: 700;
 }
 
-#fabric-cur-launcher {
+#software-cur-build {
   color: #e2e8f0;
   font-weight: 600;
 }
 
-#fabric-cur-java {
+#software-cur-java {
   background: rgba(6, 182, 212, 0.14);
   border-color: rgba(6, 182, 212, 0.42);
   color: #67e8f9;
   font-weight: 600;
+}
+
+.software-card-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px solid rgba(35, 45, 66, 0.72);
+  flex-wrap: wrap;
+}
+
+.software-engine-hint {
+  font-family: var(--font-mono);
+  font-size: 11px;
 }
 
 @media (max-width: 960px) {

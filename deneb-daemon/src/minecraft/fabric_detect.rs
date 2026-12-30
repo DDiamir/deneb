@@ -1,11 +1,13 @@
-use crate::config::MinecraftConfig;
-use crate::models::InstalledFabricInfo;
+use crate::config::{MinecraftConfig, SUPPORTED_JAVA_MAJORS};
+use crate::models::{EngineManifest, EngineType, InstalledFabricInfo, InstalledSoftwareInfo};
 use anyhow::{Context, Result};
 use chrono::Utc;
 use regex::Regex;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
+
+pub const ENGINE_MANIFEST_FILENAME: &str = ".deneb-engine.json";
 
 pub fn is_eula_accepted(data_dir: &Path) -> bool {
     let eula_path = data_dir.join("eula.txt");
@@ -235,50 +237,170 @@ pub fn parse_fabric_jar_metadata(
     (mc, None, None)
 }
 
-pub fn detect_fabric_jar(cfg: &MinecraftConfig) -> InstalledFabricInfo {
-    let mut candidates: Vec<(String, std::time::SystemTime)> = Vec::new();
+/// Fabric is supported exclusively from Minecraft `1.14` onwards.
+pub fn is_fabric_supported_mc_version(mc_version: &str) -> bool {
+    parse_mc_version_tuple(mc_version)
+        .map(|t| t >= (1, 14, 0))
+        .unwrap_or(false)
+}
+
+pub fn read_engine_manifest(data_dir: &Path) -> Option<EngineManifest> {
+    let manifest_path = data_dir.join(ENGINE_MANIFEST_FILENAME);
+    let content = fs::read_to_string(manifest_path).ok()?;
+    let manifest: EngineManifest = serde_json::from_str(&content).ok()?;
+    let jar = manifest.jar_filename.trim();
+    if jar.is_empty()
+        || jar.starts_with('.')
+        || jar.contains('/')
+        || jar.contains('\\')
+        || jar.contains("..")
+        || jar.contains('\0')
+        || !jar.to_lowercase().ends_with(".jar")
+    {
+        return None;
+    }
+    Some(manifest)
+}
+
+pub fn parse_paper_jar_metadata(filename: &str) -> (Option<String>, Option<String>) {
+    static PAPER_RE: OnceLock<Regex> = OnceLock::new();
+    let re = PAPER_RE.get_or_init(|| {
+        Regex::new(r"^paper-([0-9A-Za-z._+-]+)-(\d+)\.jar$").unwrap()
+    });
+    if let Some(caps) = re.captures(filename) {
+        return (Some(caps[1].to_string()), Some(caps[2].to_string()));
+    }
+    (None, None)
+}
+
+pub fn parse_vanilla_jar_metadata(filename: &str) -> Option<String> {
+    static VANILLA_RE: OnceLock<Regex> = OnceLock::new();
+    let re = VANILLA_RE.get_or_init(|| {
+        Regex::new(r"^(?:vanilla-server-|minecraft_server\.)([0-9A-Za-z._+-]+)\.jar$").unwrap()
+    });
+    re.captures(filename).map(|caps| caps[1].to_string())
+}
+
+pub fn detect_server_software(cfg: &MinecraftConfig) -> InstalledSoftwareInfo {
+    // 1. Prefer explicit .deneb-engine.json manifest if its JAR exists on disk
+    if let Some(manifest) = read_engine_manifest(&cfg.data_dir) {
+        let jar_path = cfg.data_dir.join(&manifest.jar_filename);
+        if jar_path.is_file() {
+            let java_major = if SUPPORTED_JAVA_MAJORS.contains(&manifest.java_major) {
+                manifest.java_major
+            } else {
+                required_java_major_for_mc(Some(&manifest.mc_version))
+            };
+            let java_bin = cfg.resolve_java_bin(java_major);
+            let java_label = java_label_for_major(java_major);
+            let build = manifest
+                .build
+                .or_else(|| manifest.loader_version.clone());
+
+            return InstalledSoftwareInfo {
+                engine: Some(manifest.engine),
+                jar_name: Some(manifest.jar_filename),
+                mc_version: Some(manifest.mc_version),
+                build,
+                loader_version: manifest.loader_version,
+                launcher_version: manifest.launcher_version,
+                selected_java_major: java_major,
+                selected_java_bin: java_bin.display().to_string(),
+                selected_java_label: java_label.to_string(),
+            };
+        }
+    }
+
+    // 2. Fallback scan for legacy/manual JAR installs without .deneb-engine.json
+    let mut fabric_candidates: Vec<(String, std::time::SystemTime)> = Vec::new();
+    let mut paper_candidates: Vec<(String, std::time::SystemTime)> = Vec::new();
+    let mut vanilla_candidates: Vec<(String, std::time::SystemTime)> = Vec::new();
     let mut has_launch_jar = false;
+    let mut has_server_jar = false;
 
     if let Ok(entries) = fs::read_dir(&cfg.data_dir) {
         for entry in entries.flatten() {
             let name = entry.file_name().to_string_lossy().to_string();
+            let meta = match entry.metadata() {
+                Ok(m) if m.is_file() => m,
+                _ => continue,
+            };
+            let mtime = meta.modified().unwrap_or(std::time::UNIX_EPOCH);
+
             if name.starts_with("fabric-server-mc.") && name.ends_with(".jar") {
-                let mtime = entry
-                    .metadata()
-                    .and_then(|m| m.modified())
-                    .unwrap_or(std::time::UNIX_EPOCH);
-                candidates.push((name, mtime));
+                fabric_candidates.push((name, mtime));
             } else if name == "fabric-server-launch.jar" {
                 has_launch_jar = true;
+            } else if name.starts_with("paper-") && name.ends_with(".jar") {
+                paper_candidates.push((name, mtime));
+            } else if (name.starts_with("vanilla-server-") || name.starts_with("minecraft_server."))
+                && name.ends_with(".jar")
+            {
+                vanilla_candidates.push((name, mtime));
+            } else if name == "server.jar" {
+                has_server_jar = true;
             }
         }
     }
 
-    candidates.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| b.0.cmp(&a.0)));
-
-    let jar_name = if let Some((best, _)) = candidates.into_iter().next() {
-        Some(best)
-    } else if has_launch_jar {
-        Some("fabric-server-launch.jar".to_string())
-    } else {
-        None
+    let sort_newest = |v: &mut Vec<(String, std::time::SystemTime)>| {
+        v.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| b.0.cmp(&a.0)));
     };
+    sort_newest(&mut fabric_candidates);
+    sort_newest(&mut paper_candidates);
+    sort_newest(&mut vanilla_candidates);
 
-    let (mc_version, loader_version, launcher_version) = match &jar_name {
-        Some(name) => parse_fabric_jar_metadata(name),
-        None => (None, None, None),
-    };
+    let (engine, jar_name, mc_version, build, loader_version, launcher_version) =
+        if let Some((best, _)) = fabric_candidates.into_iter().next() {
+            let (mc, loader, launcher) = parse_fabric_jar_metadata(&best);
+            let build = loader.clone();
+            (Some(EngineType::Fabric), Some(best), mc, build, loader, launcher)
+        } else if has_launch_jar {
+            (
+                Some(EngineType::Fabric),
+                Some("fabric-server-launch.jar".to_string()),
+                None,
+                None,
+                None,
+                None,
+            )
+        } else if let Some((best, _)) = paper_candidates.into_iter().next() {
+            let (mc, b) = parse_paper_jar_metadata(&best);
+            (Some(EngineType::Paper), Some(best), mc, b, None, None)
+        } else if let Some((best, _)) = vanilla_candidates.into_iter().next() {
+            let mc = parse_vanilla_jar_metadata(&best);
+            (Some(EngineType::Vanilla), Some(best), mc, None, None, None)
+        } else if has_server_jar {
+            (
+                Some(EngineType::Vanilla),
+                Some("server.jar".to_string()),
+                None,
+                None,
+                None,
+                None,
+            )
+        } else {
+            (None, None, None, None, None, None)
+        };
 
+    let java_major = required_java_major_for_mc(mc_version.as_deref());
     let (java_bin, java_label) = select_java_for_mc(mc_version.as_deref(), cfg);
 
-    InstalledFabricInfo {
+    InstalledSoftwareInfo {
+        engine,
         jar_name,
         mc_version,
+        build,
         loader_version,
         launcher_version,
+        selected_java_major: java_major,
         selected_java_bin: java_bin.display().to_string(),
         selected_java_label: java_label.to_string(),
     }
+}
+
+pub fn detect_fabric_jar(cfg: &MinecraftConfig) -> InstalledFabricInfo {
+    detect_server_software(cfg)
 }
 
 #[cfg(test)]
@@ -416,5 +538,79 @@ mod tests {
         assert_eq!(mc26.as_deref(), Some("26.1"));
         assert_eq!(loader26.as_deref(), Some("0.19.3"));
         assert_eq!(launcher26.as_deref(), Some("1.1.1"));
+    }
+
+    #[test]
+    fn test_detect_server_software_manifest_and_legacy_fallback() {
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("deneb_detect_test_{}", nanos));
+        fs::create_dir_all(&dir).unwrap();
+
+        let mut cfg = test_mc_cfg();
+        cfg.data_dir = dir.clone();
+
+        // Empty directory
+        let empty = detect_server_software(&cfg);
+        assert_eq!(empty.engine, None);
+        assert_eq!(empty.jar_name, None);
+        assert_eq!(empty.selected_java_major, 21);
+
+        // Legacy Paper JAR without manifest
+        fs::write(dir.join("paper-1.20.4-496.jar"), b"PKpaper").unwrap();
+        let paper = detect_server_software(&cfg);
+        assert_eq!(paper.engine, Some(EngineType::Paper));
+        assert_eq!(paper.mc_version.as_deref(), Some("1.20.4"));
+        assert_eq!(paper.build.as_deref(), Some("496"));
+        assert_eq!(paper.selected_java_major, 17);
+
+        // Explicit Vanilla manifest overrides scan
+        fs::write(dir.join("vanilla-server-1.12.2.jar"), b"PKvanilla").unwrap();
+        let manifest = EngineManifest {
+            engine: EngineType::Vanilla,
+            mc_version: "1.12.2".to_string(),
+            build: None,
+            jar_filename: "vanilla-server-1.12.2.jar".to_string(),
+            java_major: 8,
+            loader_version: None,
+            launcher_version: None,
+        };
+        fs::write(
+            dir.join(ENGINE_MANIFEST_FILENAME),
+            serde_json::to_string_pretty(&manifest).unwrap(),
+        )
+        .unwrap();
+
+        let vanilla = detect_server_software(&cfg);
+        assert_eq!(vanilla.engine, Some(EngineType::Vanilla));
+        assert_eq!(vanilla.mc_version.as_deref(), Some("1.12.2"));
+        assert_eq!(vanilla.jar_name.as_deref(), Some("vanilla-server-1.12.2.jar"));
+        assert_eq!(vanilla.selected_java_major, 8);
+        assert_eq!(vanilla.selected_java_label, "Temurin 8 JRE");
+
+        // Manifest pointing to missing JAR falls back to scanning
+        fs::remove_file(dir.join("vanilla-server-1.12.2.jar")).unwrap();
+        let fallback = detect_server_software(&cfg);
+        assert_eq!(fallback.engine, Some(EngineType::Paper));
+        assert_eq!(fallback.mc_version.as_deref(), Some("1.20.4"));
+
+        // Legacy Fabric JAR
+        fs::remove_file(dir.join(ENGINE_MANIFEST_FILENAME)).unwrap();
+        fs::write(
+            dir.join("fabric-server-mc.26.1-loader.0.19.3-launcher.1.1.1.jar"),
+            b"PKfabric",
+        )
+        .unwrap();
+        let fab = detect_server_software(&cfg);
+        assert_eq!(fab.engine, Some(EngineType::Fabric));
+        assert_eq!(fab.mc_version.as_deref(), Some("26.1"));
+        assert_eq!(fab.loader_version.as_deref(), Some("0.19.3"));
+        assert_eq!(fab.selected_java_major, 25);
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

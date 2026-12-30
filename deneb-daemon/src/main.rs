@@ -13,6 +13,7 @@ mod monitor;
 mod players;
 mod plugins;
 mod properties;
+mod software;
 
 use crate::config::AppConfig;
 use crate::minecraft::ServerManager;

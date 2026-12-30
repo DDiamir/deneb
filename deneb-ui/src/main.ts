@@ -12,7 +12,7 @@ import {
   renderConsoleFull,
   wireConsoleEvents,
 } from "./console";
-import { loadFabricVersions, wireFabricEvents } from "./fabric";
+import { loadSoftwareVersions, wireSoftwareEvents } from "./software";
 import { loadHistoryStore, recordHistory, renderHistory, wireHistoryEvents } from "./history";
 import { hydrateIcons } from "./icons";
 import {
@@ -85,8 +85,8 @@ function switchMainTab(target: string): void {
       if (!state.propertiesDirty) state.properties = props;
       renderProperties();
     });
-  } else if (target === "fabric" && !state.fabricVersions && state.client) {
-    void loadFabricVersions();
+  } else if (target === "software" && !state.softwareVersions && state.client) {
+    void loadSoftwareVersions();
   } else if (target === "auto-restart") {
     renderAutoRestartTab();
     renderBackupsPanel();
@@ -200,6 +200,8 @@ function resetServerRuntimeView(): void {
   state.properties = [];
   state.propertiesDirty = false;
   state.fabricVersions = null;
+  state.softwareVersions = null;
+  state.paperBuildsCache = {};
   state.daemonConfig = null;
   state.javaRuntimes = [];
   state.javaBusyMajor = null;
@@ -527,7 +529,7 @@ function wireEvents(): void {
   document.querySelectorAll<HTMLButtonElement>(".tab-btn").forEach((btn) => {
     btn.addEventListener("click", () => switchMainTab(btn.dataset.tab!));
   });
-  $("btn-goto-fabric").addEventListener("click", () => switchMainTab("fabric"));
+  $("btn-goto-software").addEventListener("click", () => switchMainTab("software"));
 
   wireConfirmModal();
   wireOverviewAndPowerEvents(switchMainTab);
@@ -537,7 +539,7 @@ function wireEvents(): void {
   wireConsoleEvents();
   wirePlayersEvents();
   wireModsAndPropertiesEvents();
-  wireFabricEvents();
+  wireSoftwareEvents();
 }
 
 async function bootstrap(): Promise<void> {

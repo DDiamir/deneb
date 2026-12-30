@@ -40,14 +40,119 @@ pub struct MetricsSnapshot {
     pub storage_updated_at: Option<DateTime<Utc>>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum EngineType {
+    Vanilla,
+    Paper,
+    Fabric,
+}
+
+impl EngineType {
+    pub fn display_name(self) -> &'static str {
+        match self {
+            EngineType::Vanilla => "Vanilla",
+            EngineType::Paper => "Paper",
+            EngineType::Fabric => "Fabric",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct EngineManifest {
+    pub engine: EngineType,
+    pub mc_version: String,
+    #[serde(default)]
+    pub build: Option<String>,
+    pub jar_filename: String,
+    pub java_major: u8,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loader_version: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub launcher_version: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct InstalledFabricInfo {
+    #[serde(default)]
+    pub engine: Option<EngineType>,
     pub jar_name: Option<String>,
     pub mc_version: Option<String>,
+    #[serde(default)]
+    pub build: Option<String>,
     pub loader_version: Option<String>,
     pub launcher_version: Option<String>,
+    #[serde(default)]
+    pub selected_java_major: u8,
     pub selected_java_bin: String,
     pub selected_java_label: String,
+}
+
+pub type InstalledSoftwareInfo = InstalledFabricInfo;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SoftwareVersionItem {
+    pub version: String,
+    pub stable: bool,
+    pub engines: Vec<EngineType>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LoaderVersionItem {
+    pub version: String,
+    pub stable: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SoftwareVersionsResponse {
+    pub installed: InstalledSoftwareInfo,
+    pub versions: Vec<SoftwareVersionItem>,
+    pub fabric_loader: Vec<LoaderVersionItem>,
+    pub fabric_installer: Vec<LoaderVersionItem>,
+    #[serde(default)]
+    pub warnings: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PaperBuildItem {
+    pub build: u64,
+    pub channel: String,
+    pub filename: String,
+    #[serde(default)]
+    pub size_bytes: Option<u64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PaperBuildsResponse {
+    pub mc_version: String,
+    pub builds: Vec<PaperBuildItem>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SoftwareInstallRequest {
+    pub engine: EngineType,
+    pub mc_version: String,
+    #[serde(default)]
+    pub build: Option<String>,
+    #[serde(default)]
+    pub loader_version: Option<String>,
+    #[serde(default)]
+    pub installer_version: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SoftwareInstallResponse {
+    pub ok: bool,
+    pub engine: EngineType,
+    pub jar_name: String,
+    pub installed: InstalledSoftwareInfo,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SoftwareUninstallResponse {
+    pub ok: bool,
+    pub removed_jar: Option<String>,
+    pub installed: InstalledSoftwareInfo,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

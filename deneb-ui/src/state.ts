@@ -13,11 +13,13 @@ import type {
   JavaRuntimeInfo,
   MetricsSnapshot,
   ModItem,
+  PaperBuildItem,
   PlayersOverview,
   PluginItem,
   PropertyEntry,
   ServerProfile,
   ServerStatus,
+  SoftwareVersionsResponse,
 } from "./types";
 
 export interface AppState {
@@ -66,6 +68,8 @@ export interface AppState {
   properties: PropertyEntry[];
   propertiesDirty: boolean;
   fabricVersions: FabricVersionsResponse | null;
+  softwareVersions: SoftwareVersionsResponse | null;
+  paperBuildsCache: Record<string, PaperBuildItem[]>;
   daemonConfig: DaemonConfigResponse | null;
   javaRuntimes: JavaRuntimeInfo[];
   javaBusyMajor: number | null;
@@ -130,6 +134,8 @@ export const state: AppState = {
   properties: [],
   propertiesDirty: false,
   fabricVersions: null,
+  softwareVersions: null,
+  paperBuildsCache: {},
   daemonConfig: null,
   javaRuntimes: [],
   javaBusyMajor: null,

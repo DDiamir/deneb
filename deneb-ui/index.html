@@ -14,7 +14,7 @@
           <img src="/icon.png" alt="Deneb" class="brand-logo" />
           <div class="brand-text">
             <div class="brand-title">Deneb</div>
-            <div class="brand-sub-static">Fabric Manager</div>
+            <div class="brand-sub-static">Server Manager</div>
           </div>
         </div>
 
@@ -122,14 +122,14 @@
           </div>
         </section>
 
-        <!-- Clean Server Onboarding Banner (No Fabric JAR installed) -->
+        <!-- Clean Server Onboarding Banner (No Server JAR installed) -->
         <section class="onboarding-banner hidden" id="clean-server-banner">
           <div class="onboarding-banner-text">
-            <strong>Empty server detected:</strong> no Minecraft Fabric JAR was found in
+            <strong>Empty server detected:</strong> no Minecraft server JAR was found in
             <code id="clean-server-dir">~/deneb/server</code> yet.
           </div>
-          <button class="btn btn-primary btn-sm" id="btn-goto-fabric">
-            Install from Fabric Versions
+          <button class="btn btn-primary btn-sm" id="btn-goto-software">
+            Install from Server Software
           </button>
         </section>
 
@@ -193,9 +193,9 @@
             <span class="ui-icon" data-icon="settings-gear" aria-hidden="true"></span>
             Config
           </button>
-          <button class="tab-btn" data-tab="fabric" role="tab">
+          <button class="tab-btn" data-tab="software" role="tab">
             <span class="ui-icon" data-icon="tab-fabric" aria-hidden="true"></span>
-            Fabric Versions
+            Server Software
           </button>
           <button class="tab-btn" data-tab="auto-restart" role="tab">
             <span class="ui-icon" data-icon="auto-restart-clock" aria-hidden="true"></span>
@@ -283,7 +283,7 @@
                   <dd><code id="overview-server-address">--</code></dd>
                   <dt>Status</dt>
                   <dd><span class="summary-status-value summary-status-offline" id="overview-status-text">OFFLINE</span></dd>
-                  <dt>Fabric / MC</dt>
+                  <dt>Server Software</dt>
                   <dd id="overview-fabric-text">--</dd>
                   <dt>Java Runtime</dt>
                   <dd id="overview-java-text">--</dd>
@@ -662,72 +662,93 @@
             </div>
           </section>
 
-          <!-- TAB 4: FABRIC VERSIONS -->
-          <section class="tab-panel" id="panel-fabric">
+          <!-- TAB 5: SERVER SOFTWARE (VANILLA / PAPER / FABRIC 1.14+) -->
+          <section class="tab-panel" id="panel-software">
             <div class="panel-header">
               <div>
-                <h2>Fabric Updater</h2>
-                <p class="muted-text">Downloads the official standalone JAR from <code>meta.fabricmc.net</code></p>
+                <h2>Server Software</h2>
+                <p class="muted-text">Install, switch, or uninstall <strong>Vanilla</strong>, <strong>Paper</strong>, or <strong>Fabric</strong> (1.14+) engines</p>
               </div>
-              <button class="btn btn-secondary btn-sm" id="btn-fabric-refresh">Refresh list</button>
+              <button class="btn btn-secondary btn-sm" id="btn-software-refresh">Refresh catalog</button>
             </div>
 
             <div class="fabric-grid">
-              <div class="card fabric-current-card" id="fabric-current-card">
+              <div class="card fabric-current-card" id="software-current-card">
                 <div class="card-header">
                   <h3>Current Server Installation</h3>
-                  <span class="badge fabric-installed-badge fabric-installed-missing" id="fabric-installed-badge">Not Installed</span>
+                  <span class="badge fabric-installed-badge fabric-installed-missing" id="software-installed-badge">Not Installed</span>
                 </div>
                 <dl class="info-dl fabric-current-dl">
-                  <dt>JAR File</dt>
-                  <dd><code id="fabric-cur-jar">--</code></dd>
+                  <dt>Engine</dt>
+                  <dd id="software-cur-engine">--</dd>
                   <dt>Minecraft</dt>
-                  <dd id="fabric-cur-mc">--</dd>
-                  <dt>Fabric Loader</dt>
-                  <dd id="fabric-cur-loader">--</dd>
-                  <dt>Launcher / Installer</dt>
-                  <dd id="fabric-cur-launcher">--</dd>
+                  <dd id="software-cur-mc">--</dd>
+                  <dt>Build / Loader</dt>
+                  <dd id="software-cur-build">--</dd>
+                  <dt>JAR File</dt>
+                  <dd><code id="software-cur-jar">--</code></dd>
                   <dt>Automatic Java Runtime</dt>
-                  <dd><span class="badge" id="fabric-cur-java">--</span></dd>
+                  <dd><span class="badge" id="software-cur-java">--</span></dd>
                 </dl>
+                <div class="software-card-footer">
+                  <small class="muted-text">Uninstalling removes only the JAR and manifest; worlds, addons, and configs stay intact.</small>
+                  <button type="button" class="btn btn-danger btn-sm" id="btn-software-uninstall" disabled>
+                    Uninstall Software
+                  </button>
+                </div>
               </div>
 
               <div class="card">
                 <div class="card-header">
-                  <h3>Update Fabric Version</h3>
+                  <h3>Install / Switch Software</h3>
                 </div>
 
-                <div class="alert-box hidden" id="fabric-running-warning">
-                  You must stop the server (<strong>OFFLINE</strong>) before updating Fabric.
+                <div class="alert-box hidden" id="software-running-warning">
+                  You must stop the server (<strong>OFFLINE</strong>) before installing or uninstalling server software.
                 </div>
 
                 <div class="form-stack">
                   <label class="checkbox-label">
-                    <input type="checkbox" id="fabric-only-stable" checked />
-                    Show only stable Minecraft versions
+                    <input type="checkbox" id="software-only-stable" checked />
+                    Show only stable Minecraft releases
                   </label>
 
                   <div class="form-group">
-                    <label for="fabric-mc-select">Minecraft Version</label>
-                    <select id="fabric-mc-select" class="input"></select>
+                    <label for="software-mc-select">Minecraft Version</label>
+                    <select id="software-mc-select" class="input"></select>
                   </div>
 
                   <div class="form-group">
-                    <label for="fabric-loader-select">Fabric Loader Version</label>
-                    <select id="fabric-loader-select" class="input"></select>
+                    <label for="software-engine-select">Server Engine</label>
+                    <select id="software-engine-select" class="input"></select>
+                    <small class="muted-text software-engine-hint" id="software-engine-hint">
+                      Select a Minecraft version to inspect available engines.
+                    </small>
                   </div>
 
-                  <div class="form-group">
-                    <label for="fabric-installer-select">Fabric Installer Version</label>
-                    <select id="fabric-installer-select" class="input"></select>
+                  <div class="form-group hidden" id="software-paper-options">
+                    <label for="software-paper-build-select">Paper Build</label>
+                    <select id="software-paper-build-select" class="input"></select>
                   </div>
 
-                  <div class="java-preview" id="fabric-java-preview">
+                  <div class="form-stack hidden" id="software-fabric-options">
+                    <div class="form-group">
+                      <label for="software-loader-select">Fabric Loader Version</label>
+                      <select id="software-loader-select" class="input"></select>
+                    </div>
+
+                    <div class="form-group">
+                      <label for="software-installer-select">Fabric Installer Version</label>
+                      <select id="software-installer-select" class="input"></select>
+                    </div>
+                  </div>
+
+                  <div class="java-preview" id="software-java-preview">
                     Automatically selected Java runtime: <strong>--</strong>
                   </div>
 
-                  <button class="btn btn-primary" id="btn-fabric-update">
-                    Install / Update Fabric
+                  <button class="btn btn-primary" id="btn-software-install">
+                    Install / Switch Software
                   </button>
                 </div>
               </div>
@@ -920,7 +941,7 @@
                   <option value="instance">Instances &amp; Profiles</option>
                   <option value="config">Config &amp; Addons</option>
                   <option value="players">Players</option>
-                  <option value="fabric">Fabric</option>
+                  <option value="fabric">Server Software</option>
                   <option value="console">Announcements &amp; World</option>
                 </select>
               </div>

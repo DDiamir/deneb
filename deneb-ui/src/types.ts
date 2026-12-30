@@ -56,14 +56,21 @@ export interface MetricsSnapshot {
   storage_updated_at?: string | null;
 }
 
+export type EngineType = "vanilla" | "paper" | "fabric";
+
 export interface InstalledFabricInfo {
+  engine?: EngineType | null;
   jar_name: string | null;
   mc_version: string | null;
+  build?: string | null;
   loader_version: string | null;
   launcher_version: string | null;
+  selected_java_major?: number;
   selected_java_bin: string;
   selected_java_label: string;
 }
+
+export type InstalledSoftwareInfo = InstalledFabricInfo;
 
 export interface FtpInfo {
   active: boolean;
@@ -279,6 +286,53 @@ export interface FabricUpdateResponse {
   ok: boolean;
   jar_name: string;
   installed: InstalledFabricInfo;
+}
+
+export interface SoftwareVersionItem {
+  version: string;
+  stable: boolean;
+  engines: EngineType[];
+}
+
+export interface PaperBuildItem {
+  build: number;
+  channel: string;
+  filename: string;
+  size_bytes?: number | null;
+}
+
+export interface PaperBuildsResponse {
+  mc_version: string;
+  builds: PaperBuildItem[];
+}
+
+export interface SoftwareVersionsResponse {
+  installed: InstalledSoftwareInfo;
+  versions: SoftwareVersionItem[];
+  fabric_loader: FabricVersionItem[];
+  fabric_installer: FabricVersionItem[];
+  warnings?: string[];
+}
+
+export interface SoftwareInstallRequest {
+  engine: EngineType;
+  mc_version: string;
+  build?: string | null;
+  loader_version?: string | null;
+  installer_version?: string | null;
+}
+
+export interface SoftwareInstallResponse {
+  ok: boolean;
+  engine: EngineType;
+  jar_name: string;
+  installed: InstalledSoftwareInfo;
+}
+
+export interface SoftwareUninstallResponse {
+  ok: boolean;
+  removed_jar: string | null;
+  installed: InstalledSoftwareInfo;
 }
 
 export interface CreateInstanceResponse {

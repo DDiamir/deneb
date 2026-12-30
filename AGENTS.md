@@ -25,7 +25,7 @@ Referencia técnica oficial de arquitectura, estructura real de archivos, contra
   - Detecta `vsftpd` y la regla `sudoers` (`NOPASSWD` mediante `sudo -n -l` sin efectos secundarios) exponiendo `ftp_available`; el Modo Mantenimiento detiene únicamente el subproceso Java de la instancia actual sin afectar a otras instancias en el mismo equipo.
 - **`deneb-ui/` (Cliente de Escritorio — Tauri v2 + TypeScript/Vite, interfaz en inglés):**
   - Aplicación nativa de escritorio para Linux (`com.deneb.manager`) cuya interfaz visible está estandarizada en **inglés**.
-  - Administra múltiples perfiles de servidor (`AppSettings { active_server_id, servers }`) en `settings.json` (`0600`, con migración automática desde configuraciones previas de un solo servidor) mediante una **navegación en dos niveles**: barra lateral global (lista de instancias, **Add Server** y **Settings**) + espacio de trabajo por instancia con cabecera (`Copy Address`), barra de energía/transferencia separada (**Start**, **Stop**, **Restart** | **Maintenance Mode (FTP)** / **Close Maintenance Mode (FTP)**) y **8 pestañas** (`Overview`, `Console`, `Players`, `Addons`, `Config`, `Fabric Versions`, `Backup & Auto-Restart` y `History`). Cuando ya hay servidores configurados (`servers.length > 0`), **Add Server** permite crear automáticamente nuevas instancias aisladas en el mismo Server PC (**New Instance (Same Server PC)** → `POST /api/instances`, con valores por defecto seguros, opciones avanzadas plegables, guardado de perfil y conexión inmediata) o agregar un host distinto (**External Server PC**), conservando el flujo inicial directo en el primer arranque.
+  - Administra múltiples perfiles de servidor (`AppSettings { active_server_id, servers }`) en `settings.json` (`0600`, con migración automática desde configuraciones previas de un solo servidor) mediante una **navegación en dos niveles**: barra lateral global (lista de instancias, **Add Server** y **Settings**) + espacio de trabajo por instancia con cabecera (`Copy Address`), barra de energía/transferencia separada (**Start**, **Stop**, **Restart** | **Maintenance Mode (FTP)** / **Close Maintenance Mode (FTP)**) y **8 pestañas** (`Overview`, `Console`, `Players`, `Addons`, `Config`, `Server Software`, `Backup & Auto-Restart` y `History`). Cuando ya hay servidores configurados (`servers.length > 0`), **Add Server** permite crear automáticamente nuevas instancias aisladas en el mismo Server PC (**New Instance (Same Server PC)** → `POST /api/instances`, con valores por defecto seguros, opciones avanzadas plegables, guardado de perfil y conexión inmediata) o agregar un host distinto (**External Server PC**), conservando el flujo inicial directo en el primer arranque.
   - Normaliza endpoints automáticamente (`http://`, `:8765`, sin `/` finales), prueba conexiones con latencia/RAM/auth y realiza ping paralelo (timeout **800 ms**) entre endpoint principal y secundario.
   - Ofrece flujo guiado para servidores limpios (banner sin JAR con acceso directo a **Fabric Versions**, aceptación del EULA en un clic, degradación segura de **Maintenance Mode (FTP)** si `!ftp_available` y pestaña **Settings → Server (Daemon)** conectada a `/api/config`).
 
@@ -64,7 +64,8 @@ Deneb/
 │       ├── monitor.rs
 │       ├── players.rs
 │       ├── plugins.rs
-│       └── properties.rs
+│       ├── properties.rs
+│       └── software.rs
 ├── deneb-ui/
 │   ├── index.html
 │   ├── package-lock.json
@@ -80,7 +81,7 @@ Deneb/
 │   │   ├── api.ts
 │   │   ├── backups.ts
 │   │   ├── console.ts
-│   │   ├── fabric.ts
+│   │   ├── software.ts
 │   │   ├── history.ts
 │   │   ├── icons.ts
 │   │   ├── main.ts
@@ -153,7 +154,8 @@ Deneb/
 - `src/mods.rs`: Listado de mods en `mods/`, `disable_mod` (solo deshabilitación segura `.jar` → `.jar.disabled`, sin symlinks ni path traversal) y `toggle_mod` (compatibilidad). La gestión de archivos/habilitación se realiza vía Modo Mantenimiento FTP.
 - `src/plugins.rs`: Listado de plugins en `plugins/` y `plugins_disabled/` (`.jar` y `.jar.disabled`) y deshabilitación segura exclusivamente (`disable_plugin`, sin endpoints de habilitar, subir ni borrar).
 - `src/datapacks.rs`: Listado de datapacks del mundo activo (`<level-name>/datapacks` y `datapacks_disabled`, soportando `.zip` y carpetas con `pack.mcmeta`) y deshabilitación segura exclusivamente (mueve a `<world>/datapacks_disabled`, sin endpoints de habilitar, subir ni borrar).
-- `src/fabric.rs`: Consulta a `meta.fabricmc.net/v2/versions/{game,loader,installer}`, descarga del JAR autocontenido y reemplazo seguro (solo en estado `OFFLINE`).
+- `src/fabric.rs`: Consulta a `meta.fabricmc.net/v2/versions/{game,loader,installer}`, descarga del JAR autocontenido y reemplazo seguro con escritura de `.deneb-engine.json` (solo en estado `OFFLINE`).
+- `src/software.rs`: Abstracción multi-motor para **Vanilla** (Mojang `version_manifest_v2.json`), **Paper** (PaperMC Fill v3 API con verificación SHA-256) y **Fabric** (`1.14+`, reutilizando `fabric.rs`). Gestiona el manifiesto `.deneb-engine.json`, instalación/cambio de motor y desinstalación segura (`OFFLINE`) preservando mundos, addons y `server.properties`.
 
 #### `deneb-ui/`
 - `package.json` / `package-lock.json` / `tsconfig.json` / `vite.config.ts`: Configuración y scripts de Vite, TypeScript y Tauri CLI.
@@ -227,8 +229,12 @@ Deneb/
 | `POST` | `/api/plugins/disable` | Deshabilita exclusivamente un plugin activo (`.jar` → `.jar.disabled`, rechaza symlinks y colisiones). Body: `{"filename": "..."}`. |
 | `GET` | `/api/datapacks` | Lista datapacks del mundo activo (`<level-name>/datapacks` y `datapacks_disabled`) → `{"world_name", "datapacks": [...]}`. |
 | `POST` | `/api/datapacks/disable` | Deshabilita exclusivamente un datapack moviéndolo a `<world>/datapacks_disabled`. Body: `{"name": "..."}`. |
-| `GET` | `/api/fabric/versions` | Consulta `meta.fabricmc.net` y devuelve `{installed, game, loader, installer}`. |
-| `POST` | `/api/fabric/update` | Requiere `OFFLINE`; descarga y reemplaza el JAR Fabric desde `meta.fabricmc.net`. Body: `{"mc_version", "loader_version", "installer_version?"}`. |
+| `GET` | `/api/fabric/versions` | Compatibilidad: consulta `meta.fabricmc.net` y devuelve `{installed, game, loader, installer}`. |
+| `POST` | `/api/fabric/update` | Compatibilidad: requiere `OFFLINE`; descarga y reemplaza el JAR Fabric desde `meta.fabricmc.net` y actualiza `.deneb-engine.json`. |
+| `GET` | `/api/software/versions` | Devuelve el motor instalado actual (`.deneb-engine.json` o fallback legacy) y el catálogo unificado con motores disponibles por versión (`vanilla`, `paper`, `fabric` solo `1.14+`). |
+| `GET` | `/api/software/paper/{mc_version}/builds` | Lista builds disponibles en PaperMC Fill v3 para una versión de Minecraft. |
+| `POST` | `/api/software/install` | Requiere `OFFLINE`; instala/cambia a `vanilla`, `paper` o `fabric` (`1.14+`), verifica SHA-256 cuando está disponible, actualiza `.deneb-engine.json` y limpia el JAR del motor anterior. |
+| `DELETE` | `/api/software` | Requiere `OFFLINE`; elimina únicamente el JAR y `.deneb-engine.json` preservando mundos, `mods/`, `plugins/`, `server.properties` y backups. |
 
 ### Protocolo WebSocket (`/ws?ticket=...`)
 - **Estados (`ServerStatus`):** `"OFFLINE"` | `"STARTING"` | `"ONLINE"` | `"STOPPING"` | `"MAINTENANCE_FTP"`.
@@ -276,7 +282,7 @@ Deneb/
    - Mantener validación contra path traversal en `mods.rs`, validación estricta de nombres/versiones y `sudo -n` restringido exclusivamente a `start`/`stop` del servicio FTP.
 7. **Idioma, Pestañas, Iconos y Barra de Control (`deneb-ui`):**
    - **Idioma estándar en inglés:** Todos los textos visibles de la interfaz `deneb-ui` (`index.html`, `src/*.ts`, errores devueltos por `src-tauri/src/lib.rs`) deben mantenerse en **inglés**, con `#console-input` usando un placeholder limpio (`Enter a command...`) y `#console-output` sobre fondo negro puro (`#000000`).
-   - **Navegación en dos niveles (barra lateral global + 8 pestañas de instancia) y addons en modo solo deshabilitación:** Barra lateral global (instancias, **Add Server**, **Settings**) + pestañas `Overview` (`Copy Address`, métricas clave con barras finas, almacenamiento de la instancia y uso/capacidad del disco del servidor, y `World Controls` colapsables), `Console` (filtros `INFO`/`WARN`/`ERROR`, `Hide Console Noise`, búsqueda regex `/.../` y anuncios rápidos `say`/`tellraw`), `Players` (sin exponer nombres de archivos internos en títulos, con filtro en `Online Players` e inputs uniformes), `Addons` (`Mods`, `Plugins` y `Datapacks` ordenados alfabéticamente únicamente con `Disable` y barra de aviso FTP unificada), `Config` (`server.properties` con `Reload`/`Reset Defaults`/`Save server.properties`/filtro + `MOTD Builder & Preview`), `Fabric Versions`, `Backup & Auto-Restart` (2 columnas equilibradas: **Auto-Restart** con reloj analógico interactivo `1`–`12` horas y advertencia de 5 s, y **Backups** con `Stop - Backup`, `Restart - Backup`, `Restore Backup`, `Max backups` y la lista de solo lectura `Existing Backups`) y `History` (registro local en cliente persistido en `localStorage`, filtrable y exportable a JSON/CSV).
+   - **Navegación en dos niveles (barra lateral global + 8 pestañas de instancia) y addons en modo solo deshabilitación:** Barra lateral global (instancias, **Add Server**, **Settings**) + pestañas `Overview` (`Copy Address`, métricas clave con barras finas, almacenamiento de la instancia y uso/capacidad del disco del servidor, y `World Controls` colapsables), `Console` (filtros `INFO`/`WARN`/`ERROR`, `Hide Console Noise`, búsqueda regex `/.../` y anuncios rápidos `say`/`tellraw`), `Players` (sin exponer nombres de archivos internos en títulos, con filtro en `Online Players` e inputs uniformes), `Addons` (`Mods`, `Plugins` y `Datapacks` ordenados alfabéticamente únicamente con `Disable` y barra de aviso FTP unificada), `Config` (`server.properties` con `Reload`/`Reset Defaults`/`Save server.properties`/filtro + `MOTD Builder & Preview`), `Server Software` (Vanilla, Paper y Fabric `1.14+`, selector condicional y desinstalación segura), `Backup & Auto-Restart` (2 columnas equilibradas: **Auto-Restart** con reloj analógico interactivo `1`–`12` horas y advertencia de 5 s, y **Backups** con `Stop - Backup`, `Restart - Backup`, `Restore Backup`, `Max backups` y la lista de solo lectura `Existing Backups`) y `History` (registro local en cliente persistido en `localStorage`, filtrable y exportable a JSON/CSV).
    - **Disciplina de color:** Usar color semántico persistente (sin depender de `:hover`) en controles de ciclo de vida/energía (`Start`, `Stop`, `Restart`), `Maintenance Mode (FTP)` (abrir/cerrar), acciones de `Backup & Auto-Restart` (`Stop - Backup`, `Restart - Backup`, `Restore Backup`), estado en `Overview → Instance Summary`, tarjeta `Fabric Versions → Current Server Installation` y acciones en `History`, manteniendo neutros los controles secundarios rutinarios.
    - **Iconos adaptativos:** Utilizar exclusivamente los 18 iconos SVG en `deneb-ui/public/icons/*.svg` cargados vía `deneb-ui/src/icons.ts` (`.ui-icon` con `currentColor` para heredar estado normal/`:disabled`), manteniendo el prompt `>` de la consola en tipografía y la flecha de los `<select>` en CSS (`background-image`).
    - **Geometría estrictamente recta (`border-radius: 0`):** Todo elemento visual rectangular de `deneb-ui` (contenedores, tarjetas, botones, pestañas, inputs, selects, checkboxes, modales, toasts, badges y scrollbars) debe usar `border-radius: 0` (`--radius: 0; --radius-sm: 0;`), manteniendo `border-radius: 50%` únicamente en el dial circular del reloj analógico de `Auto-Restart` y en los puntos circulares indicadores de estado (`.conn-badge::before`, `.ftp-pulse`).
