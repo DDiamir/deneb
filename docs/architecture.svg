@@ -1,0 +1,162 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 460" width="1120" height="460" role="img" aria-labelledby="title desc">
+  <title id="title">Deneb Two-Machine Architecture</title>
+  <desc id="desc">Architecture diagram showing Client PC running deneb-ui and optional FileZilla connected to Server PC running deneb-daemon, isolated Minecraft instances, and on-demand vsftpd over HTTP REST, WebSocket, and optional FTP Maintenance Mode.</desc>
+  <defs>
+    <marker id="arrow-cyan-end" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#06b6d4"/>
+    </marker>
+    <marker id="arrow-cyan-start" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 10 1.5 L 0 5 L 10 8.5 z" fill="#06b6d4"/>
+    </marker>
+    <marker id="arrow-amber-end" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#f59e0b"/>
+    </marker>
+    <marker id="arrow-amber-start" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 10 1.5 L 0 5 L 10 8.5 z" fill="#f59e0b"/>
+    </marker>
+    <pattern id="grid" width="28" height="28" patternUnits="userSpaceOnUse">
+      <path d="M 28 0 L 0 0 0 28" fill="none" stroke="#161e2e" stroke-width="1"/>
+    </pattern>
+  </defs>
+
+  <!-- Background -->
+  <rect x="0" y="0" width="1120" height="460" fill="#0b0e14"/>
+  <rect x="0" y="0" width="1120" height="460" fill="url(#grid)" opacity="0.65"/>
+  <rect x="0.5" y="0.5" width="1119" height="459" fill="none" stroke="#232d42" stroke-width="1"/>
+
+  <!-- Top Header Bar -->
+  <rect x="24" y="20" width="1072" height="36" fill="#111622" stroke="#232d42" stroke-width="1"/>
+  <rect x="24" y="20" width="4" height="36" fill="#3b82f6"/>
+  <text x="40" y="43" fill="#e6edf7" font-family="'Space Grotesk', 'Inter', system-ui, -apple-system, sans-serif" font-size="13" font-weight="700" letter-spacing="1.4">DENEB // TWO-MACHINE ARCHITECTURE</text>
+  <rect x="822" y="27" width="260" height="22" fill="#0e131d" stroke="#32405d" stroke-width="1"/>
+  <text x="952" y="42" text-anchor="middle" fill="#9fb0c9" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="500" letter-spacing="0.6">LINUX NATIVE · NO DOCKER · NO RCON</text>
+
+  <!-- Left Panel: Client PC -->
+  <g id="client-pc">
+    <rect x="24" y="72" width="356" height="364" fill="#111622" stroke="#32405d" stroke-width="1.2"/>
+    <rect x="24" y="72" width="356" height="3" fill="#3b82f6"/>
+
+    <!-- Panel Header -->
+    <rect x="40" y="90" width="88" height="22" fill="rgba(59,130,246,0.16)" stroke="#3b82f6" stroke-width="1"/>
+    <text x="84" y="105" text-anchor="middle" fill="#60a5fa" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700" letter-spacing="0.8">CLIENT PC</text>
+    <text x="138" y="105" fill="#9fb0c9" font-family="'Space Grotesk', 'Inter', system-ui, -apple-system, sans-serif" font-size="12" font-weight="500">Linux Desktop (X11 / Wayland)</text>
+    <line x1="40" y1="124" x2="364" y2="124" stroke="#232d42" stroke-width="1"/>
+
+    <!-- Inner Module 1: deneb-ui -->
+    <rect x="40" y="138" width="324" height="196" fill="#151b28" stroke="#232d42" stroke-width="1"/>
+    <rect x="40" y="138" width="324" height="34" fill="#0e131d"/>
+    <line x1="40" y1="172" x2="364" y2="172" stroke="#232d42" stroke-width="1"/>
+    <rect x="40" y="138" width="3" height="34" fill="#3b82f6"/>
+    <text x="54" y="160" fill="#e6edf7" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="700">deneb-ui</text>
+    <text x="352" y="160" text-anchor="end" fill="#60a5fa" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">Tauri v2 · TypeScript</text>
+
+    <g font-family="'Space Grotesk', 'Inter', system-ui, -apple-system, sans-serif" font-size="12.5" fill="#c7d4e8">
+      <rect x="54" y="191" width="5" height="5" fill="#3b82f6"/>
+      <text x="68" y="198">Multi-server &amp; isolated instance switcher</text>
+
+      <rect x="54" y="219" width="5" height="5" fill="#3b82f6"/>
+      <text x="68" y="226">Dual LAN / VPN probe (800 ms timeout)</text>
+
+      <rect x="54" y="247" width="5" height="5" fill="#3b82f6"/>
+      <text x="68" y="254">Live console, telemetry &amp; local history</text>
+
+      <rect x="54" y="275" width="5" height="5" fill="#3b82f6"/>
+      <text x="68" y="282">Server Software (5 engines) &amp; Addons</text>
+
+      <rect x="54" y="303" width="5" height="5" fill="#3b82f6"/>
+      <text x="68" y="310">Backups, auto-restart &amp; FTP toggle</text>
+    </g>
+
+    <!-- Inner Module 2: FileZilla -->
+    <rect x="40" y="348" width="324" height="72" fill="#151b28" stroke="#232d42" stroke-width="1"/>
+    <rect x="40" y="348" width="3" height="72" fill="#f59e0b"/>
+    <text x="54" y="372" fill="#fbbf24" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" font-weight="700">FileZilla (Optional FTP Client)</text>
+    <text x="54" y="393" fill="#9fb0c9" font-family="'Space Grotesk', 'Inter', system-ui, -apple-system, sans-serif" font-size="12">Transfers worlds, mods &amp; plugins during</text>
+    <text x="54" y="409" fill="#9fb0c9" font-family="'Space Grotesk', 'Inter', system-ui, -apple-system, sans-serif" font-size="12">Maintenance Mode (server OFFLINE)</text>
+  </g>
+
+  <!-- Middle Column: Network Links -->
+  <g id="network-links">
+    <!-- Control Plane Box (above arrow) -->
+    <rect x="404" y="114" width="296" height="68" fill="#111622" stroke="#06b6d4" stroke-width="1.2"/>
+    <rect x="404" y="114" width="296" height="2" fill="#06b6d4"/>
+    <text x="552" y="137" text-anchor="middle" fill="#22d3ee" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12.5" font-weight="700">HTTP REST + WebSocket</text>
+    <text x="552" y="156" text-anchor="middle" fill="#e6edf7" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5">:8765, :8766, :8767…</text>
+    <text x="552" y="173" text-anchor="middle" fill="#9fb0c9" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.2">X-Auth-Token · One-time WS ticket</text>
+
+    <!-- Control Plane Bidirectional Arrow -->
+    <line x1="388" y1="198" x2="716" y2="198" stroke="#06b6d4" stroke-width="2" marker-start="url(#arrow-cyan-start)" marker-end="url(#arrow-cyan-end)"/>
+
+    <!-- Dual-Endpoint Probe Box (below arrow) -->
+    <rect x="404" y="216" width="296" height="96" fill="#0e131d" stroke="#232d42" stroke-width="1"/>
+    <text x="552" y="236" text-anchor="middle" fill="#9fb0c9" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.2" font-weight="700" letter-spacing="0.4">AUTO DUAL-ENDPOINT PROBE (800 ms)</text>
+    <line x1="420" y1="245" x2="684" y2="245" stroke="#232d42" stroke-width="1"/>
+    <text x="552" y="266" text-anchor="middle" fill="#e6edf7" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5">Primary · LAN  (192.168.1.20)</text>
+    <text x="552" y="284" text-anchor="middle" fill="#c7d4e8" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5">Secondary · VPN (100.64.0.20)</text>
+    <text x="552" y="302" text-anchor="middle" fill="#06b6d4" font-family="'Space Grotesk', 'Inter', system-ui, -apple-system, sans-serif" font-size="11" font-weight="500">Parallel race — fastest route wins</text>
+
+    <!-- FTP Transfer Plane Box (above dashed arrow) -->
+    <rect x="424" y="332" width="256" height="42" fill="#111622" stroke="#f59e0b" stroke-width="1"/>
+    <text x="552" y="350" text-anchor="middle" fill="#fbbf24" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="700">FTP Maintenance Mode (:21)</text>
+    <text x="552" y="366" text-anchor="middle" fill="#9fb0c9" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.2">On-demand · Server OFFLINE</text>
+
+    <!-- FTP Bidirectional Dashed Arrow -->
+    <line x1="388" y1="384" x2="716" y2="384" stroke="#f59e0b" stroke-width="2" stroke-dasharray="7 5" marker-start="url(#arrow-amber-start)" marker-end="url(#arrow-amber-end)"/>
+  </g>
+
+  <!-- Right Panel: Server PC -->
+  <g id="server-pc">
+    <rect x="724" y="72" width="372" height="364" fill="#111622" stroke="#32405d" stroke-width="1.2"/>
+    <rect x="724" y="72" width="372" height="3" fill="#10b981"/>
+
+    <!-- Panel Header -->
+    <rect x="740" y="90" width="88" height="22" fill="rgba(16,185,129,0.16)" stroke="#10b981" stroke-width="1"/>
+    <text x="784" y="105" text-anchor="middle" fill="#34d399" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700" letter-spacing="0.8">SERVER PC</text>
+    <text x="838" y="105" fill="#9fb0c9" font-family="'Space Grotesk', 'Inter', system-ui, -apple-system, sans-serif" font-size="12" font-weight="500">Linux Host + User systemd</text>
+    <line x1="740" y1="124" x2="1080" y2="124" stroke="#232d42" stroke-width="1"/>
+
+    <!-- Inner Module 1: deneb-daemon -->
+    <rect x="740" y="138" width="340" height="118" fill="#151b28" stroke="#232d42" stroke-width="1"/>
+    <rect x="740" y="138" width="340" height="34" fill="#0e131d"/>
+    <line x1="740" y1="172" x2="1080" y2="172" stroke="#232d42" stroke-width="1"/>
+    <rect x="740" y="138" width="3" height="34" fill="#10b981"/>
+    <text x="754" y="160" fill="#e6edf7" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="700">deneb-daemon</text>
+    <text x="1068" y="160" text-anchor="end" fill="#34d399" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">Rust · Axum</text>
+
+    <g font-family="'Space Grotesk', 'Inter', system-ui, -apple-system, sans-serif" font-size="12.2" fill="#c7d4e8">
+      <rect x="754" y="188" width="5" height="5" fill="#10b981"/>
+      <text x="768" y="195">Native Java subprocess (nogui, stdin/stdout)</text>
+
+      <rect x="754" y="212" width="5" height="5" fill="#10b981"/>
+      <text x="768" y="219">On-demand Temurin 8 / 16 / 17 / 21 / 25</text>
+
+      <rect x="754" y="236" width="5" height="5" fill="#10b981"/>
+      <text x="768" y="243">Clean shutdown (save-all → stop) &amp; backups</text>
+    </g>
+
+    <!-- Inner Module 2: Isolated Instances -->
+    <rect x="740" y="266" width="340" height="72" fill="#151b28" stroke="#232d42" stroke-width="1"/>
+    <rect x="740" y="266" width="340" height="24" fill="#0e131d"/>
+    <line x1="740" y1="290" x2="1080" y2="290" stroke="#232d42" stroke-width="1"/>
+    <rect x="740" y="266" width="3" height="24" fill="#06b6d4"/>
+    <text x="754" y="282" fill="#e6edf7" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.2" font-weight="700">Isolated Instances</text>
+    <text x="1068" y="282" text-anchor="end" fill="#22d3ee" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">~/deneb*</text>
+
+    <g font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.2">
+      <text x="754" y="309" fill="#9fb0c9">#1</text>
+      <text x="780" y="309" fill="#e6edf7">~/deneb/{server,backups}</text>
+      <text x="1068" y="309" text-anchor="end" fill="#34d399" font-weight="700">:8765</text>
+
+      <text x="754" y="328" fill="#9fb0c9">#N</text>
+      <text x="780" y="328" fill="#e6edf7">~/deneb_N/{server,backups}</text>
+      <text x="1068" y="328" text-anchor="end" fill="#34d399" font-weight="700">:8766…</text>
+    </g>
+
+    <!-- Inner Module 3: vsftpd -->
+    <rect x="740" y="348" width="340" height="72" fill="#151b28" stroke="#232d42" stroke-width="1"/>
+    <rect x="740" y="348" width="3" height="72" fill="#f59e0b"/>
+    <text x="754" y="372" fill="#fbbf24" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" font-weight="700">vsftpd (On-Demand FTP)</text>
+    <text x="754" y="393" fill="#9fb0c9" font-family="'Space Grotesk', 'Inter', system-ui, -apple-system, sans-serif" font-size="12">Started only in Maintenance Mode via</text>
+    <text x="754" y="409" fill="#9fb0c9" font-family="'Space Grotesk', 'Inter', system-ui, -apple-system, sans-serif" font-size="12">scoped NOPASSWD sudoers rule</text>
+  </g>
+</svg>

@@ -12,36 +12,29 @@
 
 Deneb cleanly separates server execution from the graphical interface using a minimalist client-server design over **HTTP REST + WebSocket**:
 
-```text
-┌─────────────────────────────────────┐     HTTP REST + WebSocket (:8765, :8766…)     ┌─────────────────────────────────────┐
-│   Client PC (Linux Desktop)         │ ◄───────────────────────────────────────────► │   Server PC (Linux + systemd)       │
-│                                     │      Automatic dual connection (800 ms)       │                                     │
-│   deneb-ui (Tauri v2 + TypeScript)  │      • Primary: LAN (192.168.1.20)            │   deneb-daemon (Rust / Axum)        │
-│   • Server profile switcher         │      • Secondary: VPN (100.64.0.20)           │   • Native Java subprocess (nogui)  │
-│   • Live console & telemetry        │                                               │   • On-demand Temurin 8/16/17/21/25 │
-│   • Players, Mods & Properties      │                                               │   • Isolated instances (~/deneb…)   │
-│   • Fabric updater & FTP Mode       │                                               │   • On-demand vsftpd                │
-│   • FileZilla for file transfers    │                                               │                                     │
-└─────────────────────────────────────┘                                               └─────────────────────────────────────┘
-```
+![Deneb Architecture](docs/architecture.svg)
 
-- **Server PC (Linux with `systemd`):** Runs `deneb-daemon` in the background as a user `systemd` service. It manages the Minecraft server directly as a child process (`stdin` / `stdout` / `stderr`), without requiring `sudo` for daily operation or colliding with other existing Minecraft folders. It performs clean shutdowns (`save-all` → `stop`) and keeps an in-memory circular history of 500 console lines.
-  - **Automatic per-instance isolation:** Host anything from a single server to multiple independent instances on the same machine without mixing worlds, mods, or configurations:
-    - **Instance 1 (primary):** `~/deneb/server`, `~/deneb/backups`, and port `8765`.
-    - **Additional instances:** `~/deneb_2/server`, `~/deneb_2/backups` (port `8766`), `~/deneb_3/server`, `~/deneb_3/backups` (port `8767`), and so on.
-- **Client PC (Linux Desktop):** Runs the native `deneb-ui` application (built with **Tauri v2** and a lightweight TypeScript/Vite frontend) using a two-level layout: a global sidebar for switching across servers and isolated instances, opening **Settings**, or clicking **Add Server** (**New Instance (Same Server PC)** with safe defaults and collapsible advanced options, or **External Server PC**), paired with per-instance tabs (`Overview`, `Console`, `Players`, `Addons`, `Config`, `Server Software`, `Backup & Auto-Restart`, and client-side `History`).
+- **Server PC (Linux with `systemd`):** Runs `deneb-daemon` as a user `systemd` service, managing Minecraft directly as a native child process (`stdin`/`stdout`/`stderr`) with clean shutdowns (`save-all` → `stop`), a 500-line in-memory console buffer, and zero `sudo` needed for daily operation.
+  - **Instance 1 (primary):** `~/deneb/server`, `~/deneb/backups`, port `8765`.
+  - **Additional instances:** `~/deneb_2/server`, `~/deneb_2/backups` (`:8766`), `~/deneb_3/server`, `~/deneb_3/backups` (`:8767`), and so on.
+- **Client PC (Linux Desktop):** Runs `deneb-ui` (**Tauri v2** + TypeScript/Vite) with a global sidebar (**Add Server** and **Settings**) and 8 per-instance tabs: `Overview`, `Console`, `Players`, `Addons`, `Config`, `Server Software`, `Backup & Auto-Restart`, and local `History`.
 
 ### Key Features
 
-- **Multi-server and multi-instance support:** Manage multiple servers across separate machines or host several isolated instances on the same Server PC, switch between them instantly from the `deneb-ui` global sidebar, and provision extra isolated instances directly from **Add Server** in `deneb-ui` (or via `--new-instance` in `deploy.sh` / `setup-server.sh`).
-- **Dynamic, auto-tuned RAM:** Launches Java with `-Xms2G -Xmx<limit>` (without `-XX:+AlwaysPreTouch` so unused memory is not pre-allocated while idle) and defaults to a safe limit equal to ~70% of the server's physical RAM.
-- **On-demand Java 8 / 16 / 17 / 21 / 25 management (Minecraft `1.0` – `26.1+`):** Detects the Minecraft version from the installed Fabric JAR (including the new `26.1+` format without the `1.` prefix) and automatically selects **Eclipse Temurin 8** (`1.0` – `1.16.5`), **16** (`1.17` – `1.17.1`), **17** (`1.18` – `1.20.4`), **21** (`1.20.5` – `1.21.11`), or **25** (`26.1+`), filtering JVM flags per HotSpot release. Runtimes can be installed or removed on demand without `sudo` from **Settings → Server (Daemon) → Java Runtimes** (stored under `~/.local/share/deneb/java/`, prioritizing JRE with automatic JDK fallback and respecting any existing `/opt/temurin-*` paths).
-- **Instance Overview, live console, and activity history:** One-click **Copy Address** (`host:port`), compact persistent network diagnostics (active route such as `LAN` / `Tailscale` and live RTT from endpoint probe, ticket exchange, and periodic WebSocket ping/pong, distinguishing network vs. daemon vs. auth errors), key metrics with compact progress bars (Java RAM vs. allocated, CPU, uptime, online players), storage indicators (active instance folder size with last scan freshness and Server PC disk usage with `>= 80%` amber / `>= 90%` critical alerts), and a collapsible **World Controls** drawer (time, weather, and common gamerules via console commands). The **Console** tab adds client-side `INFO` / `WARN` / `ERROR` level toggles, **Hide Console Noise**, text/regex (`/pattern/`) filtering, and a compact quick announcement bar (`say` / `tellraw`) reusing the existing command channel. The **History** tab provides a locally persisted, filterable client-side activity log with **JSON / CSV** export (daemon-side audit logging is not currently exposed).
-- **Complete UI-driven management:** Dedicated **Server Software** tab to install, switch, or cleanly uninstall **Vanilla** (Mojang `version_manifest_v2.json`), **Paper** (PaperMC Fill v3 API with SHA-256 check), **Fabric** (`1.14+`, `meta.fabricmc.net`), **Forge** (classic JAR & modern `1.17+` `@unix_args.txt`), and **NeoForge** (`1.20.2+`, `@unix_args.txt`) with conditional engine selection per Minecraft version and live `--installServer` console streaming, a dedicated **Addons** tab with alphabetically sorted **Mods** (`mods/`), **Plugins** (`plugins/`), and **Datapacks** (`world/datapacks`) in safe **disable-only** mode (with enabling, uploading, and file removal handled via FTP Maintenance Mode), a dedicated **Config** tab with the `server.properties` editor (preserving comments) and **MOTD Builder & Preview**, and player management (`Online Players` with live search, `Whitelist`, `Operators`, `Kick`).
-- **Power and backup controls (configurable `max_backups` retention, default `2`):** Clean control strip separating **Power** (**Start**, **Stop**, **Restart**) from **Transfer** (**Maintenance Mode (FTP)** / **Close Maintenance Mode (FTP)**), and a unified **Backup & Auto-Restart** tab with **Stop - Backup**, **Restart - Backup**, **Restore Backup**, the **Max backups** retention setting, and a read-only **Existing Backups** list. Every backup runs while the server is completely stopped (`OFFLINE`) using the format `Backup_<Day>_<EnglishMonth>_<Year>_<HH-MM>.tar.gz` (adding incremental suffixes `_2`, `_3`, … if multiple backups occur within the same minute) inside `~/deneb/backups`, writes an accompanying `.sha256` checksum sidecar (cleaned up automatically on retention pruning or deletion), archives only `mods/`, `plugins/`, `world/`, `usercache.json`, `ops.json`, `server.properties`, and `whitelist.json`, and keeps **at most `max_backups` archives** (default `2`, configurable from `1` to `50` in **Backup & Auto-Restart**; lowering the limit when surplus backups exist prompts for confirmation and prunes the oldest ones immediately). Restores verify the `.sha256` sidecar when present (legacy backups without a sidecar remain supported with a warning), run a full dry-run decompression check, extract first into a temporary staging directory inside `data_dir`, and swap with rollback only after full extraction succeeds, leaving the previous state untouched on failure. Before creating a backup, the UI warns if host disk usage is high or free space is lower than the instance size. After restoring a backup, further restores remain locked until the server is started and running again to prevent redundant restores without activity.
-- **Automatic dual connection (LAN + VPN):** Lets you configure a primary endpoint (local network) and an optional secondary endpoint (VPN such as Tailscale or a domain). On startup, the app probes both in parallel with an **800 ms** timeout and connects to whichever responds first.
-- **Per-instance scheduled auto-restart:** Built into the **Backup & Auto-Restart** tab with an **interactive analog clock (`1`–`12` hours)** to schedule periodic restarts (by clicking or dragging the dial). By default, it restarts without creating a backup; optionally, **"Create backup before each automatic restart"** can be enabled (after a mandatory 5-second countdown warning explaining the configured retention limit). It runs only while the server is `ONLINE`, shows a countdown indicator in the top bar, broadcasts progressive in-game chat warnings (`1 min`, `30s`, `15s`, and `5, 4, 3, 2, 1s`), runs `save-all`, and cleanly restarts Java without colliding with manual actions or Maintenance Mode.
-- **Maintenance Mode (FTP):** Safely stops only the selected instance's Java process (`save-all` → `stop`), waits for a clean exit, and temporarily starts `vsftpd` so you can transfer full worlds, datapacks, or heavy modpacks with **FileZilla** (`deneb/server`, `deneb_2/server`, etc.); when finished, it stops FTP and leaves the server `OFFLINE` until you manually click **Start**.
+#### Runtime & Engines
+- **Multi-engine server software (`Server Software`):** Install, switch, or cleanly uninstall **Vanilla** (Mojang `version_manifest_v2.json`), **Paper** (PaperMC Fill v3 + SHA-256 verification), **Fabric** (`1.14+`, `meta.fabricmc.net`), **Forge** (classic JAR & modern `1.17+` `@unix_args.txt`), and **NeoForge** (`1.20.2+`, `@unix_args.txt`), with live `--installServer` console streaming and zero impact on worlds, addons, or configs on uninstall.
+- **On-demand Java `8 / 16 / 17 / 21 / 25` (Minecraft `1.0` – `26.1+`):** Detects the Minecraft version from the installed server software (including `26.1+`), picks the right **Eclipse Temurin** runtime (`8` for `1.0–1.16.5`, `16` for `1.17–1.17.1`, `17` for `1.18–1.20.4`, `21` for `1.20.5–1.21.11`, `25` for `26.1+`), filters JVM flags per HotSpot release, and installs/removes runtimes without `sudo` under `~/.local/share/deneb/java/` (JRE first with automatic JDK fallback, respecting existing `/opt/temurin-*` paths).
+- **Dynamic auto-tuned RAM:** Launches Java with `-Xms2G -Xmx<limit>` (no `-XX:+AlwaysPreTouch`) defaulting to ~70% of host physical RAM (minimum `2048M`).
+
+#### Operations & Storage
+- **Overview, Console, Config & History:** `Overview` with **Copy Address**, active route & live RTT diagnostics, RAM/CPU/uptime/player gauges, storage usage (`>= 80%` / `>= 90%` alerts), and collapsible **World Controls**; `Console` with `INFO`/`WARN`/`ERROR` filters, **Hide Console Noise**, text/regex (`/pattern/`) search, and quick `say`/`tellraw` announcements; `Config` with comment-preserving `server.properties` editor and **MOTD Builder & Preview**; local filterable `History` with **JSON / CSV** export.
+- **Offline backups with integrity & retention (`Backup & Auto-Restart`):** Archives `mods/`, `plugins/`, `world/`, `usercache.json`, `ops.json`, `server.properties`, and `whitelist.json` into `Backup_<Day>_<EnglishMonth>_<Year>_<HH-MM>.tar.gz` with a `.sha256` sidecar, configurable `max_backups` retention (`1`–`50`, default `2`), low-disk warnings, dry-run + staged swap restore with rollback, and post-restore lock until the server runs again.
+- **Scheduled auto-restart (`1`–`12h`):** Interactive analog dial running only while `ONLINE`, broadcasting progressive chat countdowns (`1 min` → `1s`), executing `save-all` before restarting, and supporting optional pre-restart backups guarded by a 5-second warning modal.
+
+#### Networking & Addons
+- **Multi-server & isolated multi-instance:** Manage multiple hosts or provision isolated instances on the same Server PC from **Add Server** (`POST /api/instances`) or `--new-instance`.
+- **Dual LAN / VPN failover (`800 ms`):** Parallel startup probe across primary LAN and optional secondary VPN/domain endpoints, connecting to whichever responds first.
+- **Addons, Players & FTP Maintenance Mode:** `Players` (`Online Players` search, `Whitelist`, `Operators`, `Kick`); `Addons` with alphabetically sorted **Mods** (`mods/`), **Plugins** (`plugins/`), and **Datapacks** (`world/datapacks`) in safe **disable-only** mode; **Maintenance Mode (FTP)** cleanly stops only the selected instance and toggles `vsftpd` on demand for FileZilla uploads, enabling, and removals.
 
 ### Screenshots
 
@@ -109,11 +102,11 @@ Replace `<server-user>`, `192.168.1.20`, and `100.64.0.20` with your own Linux u
 
 ### 2.2. Server PC Requirements (`deneb-daemon`)
 
-You do **not** need to manually install Java (`Eclipse Temurin 8/16/17/21/25`), download Fabric server JARs, or install Rust on the Server PC by default:
+You do **not** need to manually install Java (`Eclipse Temurin 8/16/17/21/25`), download Minecraft server JARs or installers, or install Rust on the Server PC by default:
 
-- Eclipse Temurin runtimes (`8`, `16`, `17`, `21`, `25`) are installed on demand without `sudo` directly from `deneb-ui` under **Settings → Server (Daemon) → Java Runtimes** (stored in `~/.local/share/deneb/java/temurin-<major>-jre`, respecting any existing `/opt/temurin-*` installation). If you prefer preinstalling all runtimes during deployment, pass `--install-java` to `deploy/deploy.sh` or `deploy/setup-server.sh`.
+- Eclipse Temurin runtimes (`8`, `16`, `17`, `21`, `25`) are installed on demand without `sudo` directly from `deneb-ui` under **Settings → Server (Daemon) → Java Runtimes** (stored in `~/.local/share/deneb/java/temurin-<major>-jre`, prioritizing JRE with automatic JDK fallback when a JRE build is unavailable, and respecting any existing `/opt/temurin-*` installation). If you prefer preinstalling all runtimes during deployment, pass `--install-java` to `deploy/deploy.sh` or `deploy/setup-server.sh`.
 - By default, `deneb-daemon` is compiled on the Client PC and transferred to the Server PC over SCP. *(You only need Rust/`cargo` on the Server PC if you explicitly pass `--remote-build`—useful when your Client PC and Server PC run different distributions with incompatible `glibc` versions.)*
-- Fabric server JARs are downloaded and updated directly from the `deneb-ui` **Fabric Versions** tab.
+- Server engines (**Vanilla**, **Paper**, **Fabric**, **Forge**, and **NeoForge**) are downloaded, installed, and updated directly from the `deneb-ui` **Server Software** tab.
 
 The Server PC (`x86_64` or `aarch64` Linux with `systemd` and `loginctl` user lingering support) only needs standard utilities plus `openssh`, `vsftpd` (for optional FTP Maintenance Mode), and `sudo`:
 
@@ -227,10 +220,10 @@ Run the remote deployment script from the repository root on your **Client PC**:
 
 #### What `deploy.sh` Provisions Automatically on the Server PC
 
-1. **Java Runtimes (On-Demand):** Skips bulk Java downloads by default so deployment stays fast and `sudo`-free; install only the Eclipse Temurin versions you need (`8`, `16`, `17`, `21`, `25`) from **Settings → Server (Daemon) → Java Runtimes** (or pass `--install-java` to preinstall them into `~/.local/share/deneb/java/`). Existing `/opt/temurin-*` installations are respected automatically.
+1. **Java Runtimes (On-Demand):** Skips bulk Java downloads by default so deployment stays fast and `sudo`-free; install only the **Eclipse Temurin** versions you need (`8`, `16`, `17`, `21`, `25`) from **Settings → Server (Daemon) → Java Runtimes** (JRE first with automatic JDK fallback when unavailable). Pass `--install-java` to preinstall all five runtimes into `~/.local/share/deneb/java/` during deployment; existing `/opt/temurin-*` installations are respected automatically.
 2. **Daemon Binary:** Installs or atomically replaces `~/deneb-daemon/deneb-daemon` (mode `0755`) without stopping existing daemon instances.
 3. **Configuration File (`0600`):** Creates `~/.config/deneb-daemon/config.toml` if it does not exist, binds to `0.0.0.0:8765`, generates a random 48-hex-character `auth_token`, sets `data_dir = "$HOME/deneb/server"` and `backups_dir = "$HOME/deneb/backups"`, and calculates a default JVM RAM limit (`memory`) equal to ~70% of physical RAM (minimum `2048M`).
-4. **Directories:** Creates `~/deneb/server`, `~/deneb/server/mods`, and `~/deneb/backups`.
+4. **Directories:** Creates `~/deneb/server`, `~/deneb/server/mods`, and `~/deneb/backups`. For plugin-capable engines such as **Paper**, `~/deneb/server/plugins/` is also supported—both `mods/` and `plugins/` are listed in **Addons** (disable-only) and included in backups.
 5. **User `systemd` Service & Linger:** Writes `~/.config/systemd/user/deneb-daemon.service`, runs `systemctl --user daemon-reload`, enables and restarts `deneb-daemon.service`, and runs `loginctl enable-linger "$USER"` so the service stays running after you log out of SSH.
 6. **Health Verification & Credentials Output:** Polls `http://127.0.0.1:8765/api/health` and prints the daemon URL (`http://192.168.1.20:8765`) and your `auth_token`. **Copy this `auth_token` for Step 4.**
 
@@ -301,7 +294,7 @@ On your **Client PC**, install frontend dependencies, compile the native Tauri v
      '[Desktop Entry]' \
      'Type=Application' \
      'Name=Deneb' \
-     'Comment=Remote control panel for Minecraft Fabric servers' \
+     'Comment=Remote control panel for Minecraft Java servers' \
      "Exec=$HOME/.local/bin/deneb-ui" \
      "Icon=$HOME/.local/share/icons/hicolor/128x128/apps/deneb.png" \
      'Terminal=false' \
@@ -366,9 +359,16 @@ Deneb is free and open-source software licensed under the [MIT License](LICENSE)
 
 ### Third-Party Notices & Disclaimer
 
-- **Not affiliated with Mojang or Microsoft:** Deneb is an independent open-source project and is not affiliated with, endorsed by, or associated with Mojang Studios, Microsoft Corporation, or the FabricMC project.
+- **Not affiliated with Mojang, Microsoft, or engine projects:** Deneb is an independent open-source project and is not affiliated with, endorsed by, or associated with Mojang Studios, Microsoft Corporation, PaperMC, FabricMC, Minecraft Forge, or NeoForged.
 - **Minecraft EULA:** Running a Minecraft server managed through Deneb requires accepting the official [Minecraft End User License Agreement (EULA)](https://aka.ms/MinecraftEULA).
-- **External Runtimes & Libraries:** Deneb does not bundle proprietary game binaries in this repository. During deployment or server setup, it downloads official **Eclipse Temurin** JRE builds (licensed under **GPLv2 with the Classpath Exception**) directly from Adoptium and **Fabric** server launchers (licensed under **Apache License 2.0**) directly from `meta.fabricmc.net`. All Rust crates (`deneb-daemon`, `deneb-ui/src-tauri`) and npm packages (`deneb-ui`) remain under their respective open-source licenses.
+- **External Runtimes & Libraries:** Deneb does not bundle proprietary game binaries in this repository. At user request, it downloads official runtimes and server engines directly from their upstream sources:
+  - **Eclipse Temurin** (Adoptium): JRE builds with automatic **JDK fallback** when no JRE build is available for a given release/architecture (**GPLv2 with the Classpath Exception**).
+  - **Vanilla** (`version_manifest_v2.json`): Official Mojang server JARs governed by the **Minecraft EULA**.
+  - **Paper** (**PaperMC** Fill v3 API): **GPLv3**.
+  - **Fabric** (**FabricMC** `meta.fabricmc.net`): **Apache License 2.0**.
+  - **Forge** (**Minecraft Forge** `maven.minecraftforge.net`): **LGPL-2.1**.
+  - **NeoForge** (**NeoForged** `maven.neoforged.net`): **LGPL-2.1**.
+  - All Rust crates (`deneb-daemon`, `deneb-ui/src-tauri`) and npm packages (`deneb-ui`) remain under their respective open-source licenses.
 - **Visual & Typography Assets:**
   - The first-run setup background image (`deneb-ui/public/space-bg.jpg`) is [*"Black hole galaxy illustration"*](https://unsplash.com/photos/black-hole-galaxy-illustration-Oze6U2m1oYU) by **Guillermo Ferla** on Unsplash, used under the **Unsplash License**.
   - The locally bundled UI and monospace fonts (**Space Grotesk** and **JetBrains Mono** in `deneb-ui/public/fonts/`) are licensed under the **SIL Open Font License 1.1**.
