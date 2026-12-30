@@ -66,6 +66,8 @@ pub fn build_router(state: AppState) -> Router {
         .route("/fabric/update", post(update_fabric))
         .route("/software/versions", get(get_software_versions))
         .route("/software/paper/{mc_version}/builds", get(get_paper_builds))
+        .route("/software/forge/{mc_version}/builds", get(get_forge_builds))
+        .route("/software/neoforge/{mc_version}/builds", get(get_neoforge_builds))
         .route("/software/install", post(install_software))
         .route("/software", delete(uninstall_software))
         .layer(middleware::from_fn_with_state(
@@ -145,7 +147,7 @@ async fn health_check(State(state): State<AppState>, headers: HeaderMap) -> impl
 
     let status = state.runtime.read().await.status;
     let installed = detect_fabric_jar(&cfg.minecraft);
-    let server_jar_present = installed.jar_name.is_some();
+    let server_jar_present = installed.is_installed();
     let eula_accepted = is_eula_accepted(&cfg.minecraft.data_dir);
     let ftp_available = *state.ftp_available.read().await;
     let total_ram_mb = host_total_ram_mb();
@@ -621,6 +623,42 @@ async fn get_paper_builds(
     }
 }
 
+async fn get_forge_builds(
+    State(state): State<AppState>,
+    AxumPath(mc_version): AxumPath<String>,
+) -> Response {
+    match software::fetch_forge_builds(&state, &mc_version).await {
+        Ok(resp) => Json(resp).into_response(),
+        Err(e) => {
+            let msg = e.to_string();
+            let code = if msg.contains("Invalid") {
+                StatusCode::BAD_REQUEST
+            } else {
+                StatusCode::BAD_GATEWAY
+            };
+            api_error(code, msg)
+        }
+    }
+}
+
+async fn get_neoforge_builds(
+    State(state): State<AppState>,
+    AxumPath(mc_version): AxumPath<String>,
+) -> Response {
+    match software::fetch_neoforge_builds(&state, &mc_version).await {
+        Ok(resp) => Json(resp).into_response(),
+        Err(e) => {
+            let msg = e.to_string();
+            let code = if msg.contains("Invalid") || msg.contains("only supported") {
+                StatusCode::BAD_REQUEST
+            } else {
+                StatusCode::BAD_GATEWAY
+            };
+            api_error(code, msg)
+        }
+    }
+}
+
 async fn install_software(
     State(state): State<AppState>,
     Json(req): Json<SoftwareInstallRequest>,
@@ -635,6 +673,7 @@ async fn install_software(
                 || msg.contains("only supported")
                 || msg.contains("not found")
                 || msg.contains("does not provide")
+                || msg.contains("Missing ")
             {
                 StatusCode::BAD_REQUEST
             } else {

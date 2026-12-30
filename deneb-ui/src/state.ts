@@ -6,6 +6,7 @@ import type {
   DaemonConfigResponse,
   DatapackItem,
   EndpointProbeResult,
+  EngineBuildItem,
   FabricVersionsResponse,
   FtpInfo,
   HistoryEntry,
@@ -70,6 +71,8 @@ export interface AppState {
   fabricVersions: FabricVersionsResponse | null;
   softwareVersions: SoftwareVersionsResponse | null;
   paperBuildsCache: Record<string, PaperBuildItem[]>;
+  forgeBuildsCache: Record<string, EngineBuildItem[]>;
+  neoforgeBuildsCache: Record<string, EngineBuildItem[]>;
   daemonConfig: DaemonConfigResponse | null;
   javaRuntimes: JavaRuntimeInfo[];
   javaBusyMajor: number | null;
@@ -136,6 +139,8 @@ export const state: AppState = {
   fabricVersions: null,
   softwareVersions: null,
   paperBuildsCache: {},
+  forgeBuildsCache: {},
+  neoforgeBuildsCache: {},
   daemonConfig: null,
   javaRuntimes: [],
   javaBusyMajor: null,

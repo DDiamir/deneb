@@ -46,6 +46,8 @@ pub enum EngineType {
     Vanilla,
     Paper,
     Fabric,
+    Forge,
+    NeoForge,
 }
 
 impl EngineType {
@@ -54,8 +56,18 @@ impl EngineType {
             EngineType::Vanilla => "Vanilla",
             EngineType::Paper => "Paper",
             EngineType::Fabric => "Fabric",
+            EngineType::Forge => "Forge",
+            EngineType::NeoForge => "NeoForge",
         }
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LaunchMode {
+    #[default]
+    Jar,
+    ArgsFile,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -64,7 +76,12 @@ pub struct EngineManifest {
     pub mc_version: String,
     #[serde(default)]
     pub build: Option<String>,
+    #[serde(default)]
     pub jar_filename: String,
+    #[serde(default)]
+    pub launch_mode: LaunchMode,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub args_file: Option<String>,
     pub java_major: u8,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub loader_version: Option<String>,
@@ -77,6 +94,10 @@ pub struct InstalledFabricInfo {
     #[serde(default)]
     pub engine: Option<EngineType>,
     pub jar_name: Option<String>,
+    #[serde(default)]
+    pub launch_mode: LaunchMode,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub args_file: Option<String>,
     pub mc_version: Option<String>,
     #[serde(default)]
     pub build: Option<String>,
@@ -86,6 +107,12 @@ pub struct InstalledFabricInfo {
     pub selected_java_major: u8,
     pub selected_java_bin: String,
     pub selected_java_label: String,
+}
+
+impl InstalledFabricInfo {
+    pub fn is_installed(&self) -> bool {
+        self.jar_name.is_some() || self.args_file.is_some()
+    }
 }
 
 pub type InstalledSoftwareInfo = InstalledFabricInfo;
@@ -129,6 +156,21 @@ pub struct PaperBuildsResponse {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EngineBuildItem {
+    pub version: String,
+    pub channel: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub full_version: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EngineBuildsResponse {
+    pub engine: EngineType,
+    pub mc_version: String,
+    pub builds: Vec<EngineBuildItem>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SoftwareInstallRequest {
     pub engine: EngineType,
     pub mc_version: String,
@@ -145,6 +187,8 @@ pub struct SoftwareInstallResponse {
     pub ok: bool,
     pub engine: EngineType,
     pub jar_name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub args_file: Option<String>,
     pub installed: InstalledSoftwareInfo,
 }
 

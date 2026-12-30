@@ -1,7 +1,7 @@
 use crate::minecraft::{
     required_java_major_for_mc, select_java_for_mc, ServerManager,
 };
-use crate::models::{EngineManifest, EngineType, InstalledFabricInfo, ServerStatus};
+use crate::models::{EngineManifest, EngineType, InstalledFabricInfo, LaunchMode, ServerStatus};
 use crate::software::write_engine_manifest;
 use anyhow::{anyhow, bail, Context, Result};
 use serde::{Deserialize, Serialize};
@@ -213,6 +213,8 @@ pub async fn update_fabric_server(
         mc_version: mc_version.clone(),
         build: Some(loader_version.clone()),
         jar_filename: jar_name.clone(),
+        launch_mode: LaunchMode::Jar,
+        args_file: None,
         java_major,
         loader_version: Some(loader_version),
         launcher_version: Some(installer_version),

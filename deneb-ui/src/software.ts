@@ -7,6 +7,8 @@ const ENGINE_LABELS: Record<EngineType, string> = {
   vanilla: "Vanilla",
   paper: "Paper",
   fabric: "Fabric",
+  forge: "Forge",
+  neoforge: "NeoForge",
 };
 
 function getSelectedVersionEntry(): SoftwareVersionItem | null {
@@ -17,10 +19,20 @@ function getSelectedVersionEntry(): SoftwareVersionItem | null {
 
 function getSelectedEngine(): EngineType | null {
   const raw = $<HTMLSelectElement>("software-engine-select").value;
-  if (raw === "vanilla" || raw === "paper" || raw === "fabric") {
+  if (
+    raw === "vanilla" ||
+    raw === "paper" ||
+    raw === "fabric" ||
+    raw === "forge" ||
+    raw === "neoforge"
+  ) {
     return raw;
   }
   return null;
+}
+
+function isSoftwareInstalled(): boolean {
+  return Boolean(state.installedFabric?.jar_name || state.installedFabric?.args_file);
 }
 
 function updateJavaPreview(): void {
@@ -83,14 +95,84 @@ async function populatePaperBuilds(mcVersion: string): Promise<void> {
   }
 }
 
+async function populateLoaderBuilds(engine: "forge" | "neoforge", mcVersion: string): Promise<void> {
+  const selId =
+    engine === "forge" ? "software-forge-build-select" : "software-neoforge-build-select";
+  const cache = engine === "forge" ? state.forgeBuildsCache : state.neoforgeBuildsCache;
+  const sel = $<HTMLSelectElement>(selId);
+
+  if (!mcVersion || !state.client) {
+    sel.innerHTML = `<option value="latest">Latest recommended</option>`;
+    return;
+  }
+
+  let builds = cache[mcVersion];
+  if (!builds) {
+    sel.innerHTML = `<option value="latest">Loading builds...</option>`;
+    sel.disabled = true;
+    try {
+      const resp =
+        engine === "forge"
+          ? await state.client.getForgeBuilds(mcVersion)
+          : await state.client.getNeoForgeBuilds(mcVersion);
+      builds = resp.builds;
+      cache[mcVersion] = builds;
+    } catch (e) {
+      sel.innerHTML = `<option value="latest">Latest available (auto)</option>`;
+      sel.disabled = false;
+      showToast(
+        `Failed to load ${ENGINE_LABELS[engine]} builds for MC ${mcVersion}: ${(e as Error).message}`,
+        "warn",
+      );
+      return;
+    }
+  }
+
+  sel.disabled = false;
+  sel.innerHTML = "";
+  if (builds.length === 0) {
+    const opt = document.createElement("option");
+    opt.value = "latest";
+    opt.textContent = "No builds reported";
+    sel.appendChild(opt);
+    return;
+  }
+
+  for (const b of builds) {
+    const opt = document.createElement("option");
+    opt.value = b.version;
+    opt.textContent = b.channel && b.channel !== "BUILD" ? `${b.version} (${b.channel})` : b.version;
+    sel.appendChild(opt);
+  }
+
+  if (
+    state.installedFabric?.engine === engine &&
+    state.installedFabric.mc_version === mcVersion &&
+    state.installedFabric.build &&
+    builds.some((b) => b.version === state.installedFabric!.build)
+  ) {
+    sel.value = state.installedFabric.build;
+  }
+}
+
 function onEngineChanged(): void {
   const engine = getSelectedEngine();
   const mc = $<HTMLSelectElement>("software-mc-select").value;
   $("software-paper-options").classList.toggle("hidden", engine !== "paper");
+  $("software-forge-options").classList.toggle("hidden", engine !== "forge");
+  $("software-neoforge-options").classList.toggle("hidden", engine !== "neoforge");
   $("software-fabric-options").classList.toggle("hidden", engine !== "fabric");
+  $("software-installer-note").classList.toggle(
+    "hidden",
+    engine !== "forge" && engine !== "neoforge",
+  );
 
   if (engine === "paper" && mc) {
     void populatePaperBuilds(mc);
+  } else if (engine === "forge" && mc) {
+    void populateLoaderBuilds("forge", mc);
+  } else if (engine === "neoforge" && mc) {
+    void populateLoaderBuilds("neoforge", mc);
   }
   updateJavaPreview();
 }
@@ -126,8 +208,13 @@ function onMinecraftVersionChanged(): void {
   }
 
   const availableLabels = entry.engines.map((e) => ENGINE_LABELS[e]).join(", ");
-  const fabricNote = entry.engines.includes("fabric") ? "" : " (Fabric requires MC 1.14+)";
-  hintEl.textContent = `Available for MC ${entry.version}: ${availableLabels}${fabricNote}.`;
+  const notes: string[] = [];
+  if (!entry.engines.includes("fabric")) notes.push("Fabric requires 1.14+");
+  if (!entry.engines.includes("neoforge")) notes.push("NeoForge requires 1.20.2+");
+  hintEl.textContent =
+    notes.length > 0
+      ? `Available for MC ${entry.version}: ${availableLabels} (${notes.join(" · ")}).`
+      : `Available for MC ${entry.version}: ${availableLabels}.`;
 
   onEngineChanged();
 }
@@ -135,7 +222,7 @@ function onMinecraftVersionChanged(): void {
 export function renderSoftwareSelectors(): void {
   if (!state.softwareVersions) return;
   state.installedFabric = state.softwareVersions.installed;
-  state.serverJarPresent = Boolean(state.softwareVersions.installed.jar_name);
+  state.serverJarPresent = isSoftwareInstalled();
   notifyStatusChanged();
 
   const onlyStable = $<HTMLInputElement>("software-only-stable").checked;
@@ -213,11 +300,14 @@ export async function loadSoftwareVersions(): Promise<void> {
   }
 }
 
-export function wireSoftwareEvents(): void {
+export function wireSoftwareEvents(switchMainTab: (target: string) => void): void {
   $("btn-software-refresh").addEventListener("click", () => {
     state.paperBuildsCache = {};
+    state.forgeBuildsCache = {};
+    state.neoforgeBuildsCache = {};
     void loadSoftwareVersions();
   });
+  $("btn-software-open-console").addEventListener("click", () => switchMainTab("console"));
   $("software-only-stable").addEventListener("change", renderSoftwareSelectors);
   $("software-mc-select").addEventListener("change", onMinecraftVersionChanged);
   $("software-engine-select").addEventListener("change", onEngineChanged);
@@ -228,55 +318,89 @@ export function wireSoftwareEvents(): void {
     if (!mc || !engine) return;
 
     const build =
-      engine === "paper" ? $<HTMLSelectElement>("software-paper-build-select").value : null;
+      engine === "paper"
+        ? $<HTMLSelectElement>("software-paper-build-select").value
+        : engine === "forge"
+          ? $<HTMLSelectElement>("software-forge-build-select").value
+          : engine === "neoforge"
+            ? $<HTMLSelectElement>("software-neoforge-build-select").value
+            : null;
     const loader =
       engine === "fabric" ? $<HTMLSelectElement>("software-loader-select").value : null;
     const installer =
       engine === "fabric" ? $<HTMLSelectElement>("software-installer-select").value : null;
 
+    const usesInstaller = engine === "forge" || engine === "neoforge";
     const detailLine =
       engine === "paper"
         ? `Build: ${build && build !== "latest" ? `#${build}` : "latest stable"}`
-        : engine === "fabric"
-          ? `Loader: ${loader || "latest"} · Installer: ${installer || "latest"}`
-          : "Official Mojang server JAR";
+        : engine === "forge" || engine === "neoforge"
+          ? `Build: ${build && build !== "latest" ? build : "recommended / latest"} (--installServer)`
+          : engine === "fabric"
+            ? `Loader: ${loader || "latest"} · Installer: ${installer || "latest"}`
+            : "Official Mojang server JAR";
+
+    const extraNote = usesInstaller
+      ? "\n\nThe official installer runs --installServer and streams live progress to the Console tab. This may take a few minutes."
+      : "";
 
     const ok = await askConfirm(
       `Install / Switch to ${ENGINE_LABELS[engine]}`,
-      `Deneb will install ${ENGINE_LABELS[engine]} for Minecraft ${mc} (${detailLine}) into ${state.dataDir || "~/deneb/server"} and remove any previous engine JAR.\n\nWorlds, mods, plugins, server.properties, and backups are preserved.\n\nAutomatic Java Runtime: ${predictJavaForMc(mc)}`,
+      `Deneb will install ${ENGINE_LABELS[engine]} for Minecraft ${mc} (${detailLine}) into ${state.dataDir || "~/deneb/server"} and remove any previous engine files.\n\nWorlds, mods, plugins, server.properties, and backups are preserved.\n\nAutomatic Java Runtime: ${predictJavaForMc(mc)}${extraNote}`,
       "Install / Switch",
     );
     if (!ok) return;
 
-    await runApiAction(async (c) => {
-      showToast(`Downloading ${ENGINE_LABELS[engine]} ${mc}...`, "info");
-      const res = await c.installSoftware({
-        engine,
-        mc_version: mc,
-        build: build || null,
-        loader_version: loader || null,
-        installer_version: installer || null,
+    const progressBox = $("software-install-progress");
+    const progressText = $("software-install-progress-text");
+    progressText.textContent = usesInstaller
+      ? `Running ${ENGINE_LABELS[engine]} installer (--installServer)... Check Console for live output.`
+      : `Downloading ${ENGINE_LABELS[engine]} ${mc}...`;
+    progressBox.classList.remove("hidden");
+
+    try {
+      await runApiAction(async (c) => {
+        showToast(
+          usesInstaller
+            ? `Installing ${ENGINE_LABELS[engine]} ${mc} (--installServer). Check Console for live progress.`
+            : `Downloading ${ENGINE_LABELS[engine]} ${mc}...`,
+          "info",
+        );
+        const res = await c.installSoftware({
+          engine,
+          mc_version: mc,
+          build: build || null,
+          loader_version: loader || null,
+          installer_version: installer || null,
+        });
+        state.installedFabric = res.installed;
+        state.serverJarPresent = isSoftwareInstalled();
+        notifyStatusChanged();
+        const targetDesc = res.args_file ? `@${res.args_file}` : res.jar_name;
+        recordHistory(
+          "fabric",
+          `Installed ${ENGINE_LABELS[engine]}`,
+          `${targetDesc} (MC ${mc})`,
+          "success",
+        );
+        showToast(`${ENGINE_LABELS[engine]} installed: ${targetDesc}`, "success");
       });
-      state.installedFabric = res.installed;
-      state.serverJarPresent = Boolean(res.installed.jar_name);
-      notifyStatusChanged();
-      recordHistory(
-        "fabric",
-        `Installed ${ENGINE_LABELS[engine]}`,
-        `${res.jar_name} (MC ${mc})`,
-        "success",
-      );
-      showToast(`${ENGINE_LABELS[engine]} installed: ${res.jar_name}`, "success");
-    });
+    } finally {
+      progressBox.classList.add("hidden");
+    }
   });
 
   $("btn-software-uninstall").addEventListener("click", async () => {
     const cur = state.installedFabric;
-    if (!cur?.jar_name) return;
+    const targetDesc =
+      cur?.launch_mode === "args_file" && cur.args_file
+        ? `@${cur.args_file}`
+        : cur?.jar_name;
+    if (!targetDesc) return;
 
     const ok = await askConfirm(
       "Uninstall Server Software",
-      `Remove the installed server JAR (${cur.jar_name}) and .deneb-engine.json manifest?\n\nYour world/, mods/, plugins/, server.properties, and backups will NOT be deleted.`,
+      `Remove the installed server engine files (${targetDesc}, libraries/, run.sh, run.bat, user_jvm_args.txt, installer JARs, and .deneb-engine.json)?\n\nYour world/, mods/, plugins/, server.properties, and backups will NOT be deleted.`,
       "Uninstall",
       "warning",
     );
@@ -285,7 +409,7 @@ export function wireSoftwareEvents(): void {
     await runApiAction(async (c) => {
       const res = await c.uninstallSoftware();
       state.installedFabric = res.installed;
-      state.serverJarPresent = Boolean(res.installed.jar_name);
+      state.serverJarPresent = isSoftwareInstalled();
       notifyStatusChanged();
       recordHistory(
         "fabric",

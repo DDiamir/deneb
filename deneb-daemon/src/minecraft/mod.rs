@@ -5,8 +5,9 @@ mod parser;
 
 pub use auto_restart::spawn_auto_restart_task;
 pub use fabric_detect::{
-    detect_fabric_jar, detect_server_software, is_eula_accepted, is_fabric_supported_mc_version,
-    java_major_from_label, read_engine_manifest, required_java_major_for_mc, select_java_for_mc,
+    detect_fabric_jar, detect_server_software, find_unix_args_file, is_eula_accepted,
+    is_fabric_supported_mc_version, is_neoforge_supported_mc_version, java_major_from_label,
+    read_engine_manifest, required_java_major_for_mc, select_java_for_mc,
     ENGINE_MANIFEST_FILENAME,
 };
 pub use parser::CONSOLE_BUFFER_CAPACITY;
@@ -188,7 +189,7 @@ impl ServerManager {
         let ftp_available = self.refresh_ftp_available().await;
         let rt = self.runtime.read().await;
         let installed = detect_fabric_jar(&cfg.minecraft);
-        let server_jar_present = installed.jar_name.is_some();
+        let server_jar_present = installed.is_installed();
         let eula_accepted = is_eula_accepted(&cfg.minecraft.data_dir);
         let total_ram_mb = host_total_ram_mb();
         let effective_memory = cfg.effective_memory();
@@ -225,7 +226,7 @@ impl ServerManager {
         let ftp_available = *self.ftp_available.read().await;
         let rt = self.runtime.read().await;
         let installed = detect_fabric_jar(&cfg.minecraft);
-        let server_jar_present = installed.jar_name.is_some();
+        let server_jar_present = installed.is_installed();
         let eula_accepted = is_eula_accepted(&cfg.minecraft.data_dir);
         let total_ram_mb = host_total_ram_mb();
         let effective_memory = cfg.effective_memory();
@@ -423,7 +424,7 @@ impl ServerManager {
         };
         let ftp_available = *self.ftp_available.read().await;
         let installed_fabric = detect_fabric_jar(&cfg.minecraft);
-        let server_jar_present = installed_fabric.jar_name.is_some();
+        let server_jar_present = installed_fabric.is_installed();
         let eula_accepted = is_eula_accepted(&cfg.minecraft.data_dir);
         let effective_memory = cfg.effective_memory();
         let next_auto_restart_at =

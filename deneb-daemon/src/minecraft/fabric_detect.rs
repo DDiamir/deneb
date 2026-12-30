@@ -1,5 +1,7 @@
 use crate::config::{MinecraftConfig, SUPPORTED_JAVA_MAJORS};
-use crate::models::{EngineManifest, EngineType, InstalledFabricInfo, InstalledSoftwareInfo};
+use crate::models::{
+    EngineManifest, EngineType, InstalledFabricInfo, InstalledSoftwareInfo, LaunchMode,
+};
 use anyhow::{Context, Result};
 use chrono::Utc;
 use regex::Regex;
@@ -244,22 +246,111 @@ pub fn is_fabric_supported_mc_version(mc_version: &str) -> bool {
         .unwrap_or(false)
 }
 
+/// NeoForge is supported exclusively from Minecraft `1.20.2` onwards.
+pub fn is_neoforge_supported_mc_version(mc_version: &str) -> bool {
+    parse_mc_version_tuple(mc_version)
+        .map(|t| t >= (1, 20, 2))
+        .unwrap_or(false)
+}
+
+pub fn is_safe_relative_args_file(rel: &str) -> bool {
+    let trimmed = rel.trim();
+    if trimmed.is_empty()
+        || trimmed.starts_with('/')
+        || trimmed.starts_with('\\')
+        || trimmed.contains('\\')
+        || trimmed.contains("..")
+        || trimmed.contains('\0')
+        || !trimmed.ends_with("unix_args.txt")
+    {
+        return false;
+    }
+    let path = Path::new(trimmed);
+    if path.is_absolute() {
+        return false;
+    }
+    !path.components().any(|c| {
+        matches!(
+            c,
+            std::path::Component::ParentDir
+                | std::path::Component::RootDir
+                | std::path::Component::Prefix(_)
+        )
+    })
+}
+
+pub fn is_safe_jar_filename(name: &str) -> bool {
+    let jar = name.trim();
+    !jar.is_empty()
+        && !jar.starts_with('.')
+        && !jar.contains('/')
+        && !jar.contains('\\')
+        && !jar.contains("..")
+        && !jar.contains('\0')
+        && jar.to_lowercase().ends_with(".jar")
+}
+
 pub fn read_engine_manifest(data_dir: &Path) -> Option<EngineManifest> {
     let manifest_path = data_dir.join(ENGINE_MANIFEST_FILENAME);
     let content = fs::read_to_string(manifest_path).ok()?;
     let manifest: EngineManifest = serde_json::from_str(&content).ok()?;
-    let jar = manifest.jar_filename.trim();
-    if jar.is_empty()
-        || jar.starts_with('.')
-        || jar.contains('/')
-        || jar.contains('\\')
-        || jar.contains("..")
-        || jar.contains('\0')
-        || !jar.to_lowercase().ends_with(".jar")
-    {
-        return None;
+    match manifest.launch_mode {
+        LaunchMode::Jar => {
+            if !is_safe_jar_filename(&manifest.jar_filename) {
+                return None;
+            }
+        }
+        LaunchMode::ArgsFile => {
+            let args_file = manifest.args_file.as_deref()?;
+            if !is_safe_relative_args_file(args_file) {
+                return None;
+            }
+        }
     }
     Some(manifest)
+}
+
+pub fn find_unix_args_file(data_dir: &Path, engine: EngineType) -> Option<String> {
+    let rel_base = match engine {
+        EngineType::Forge => "libraries/net/minecraftforge/forge",
+        EngineType::NeoForge => "libraries/net/neoforged/neoforge",
+        _ => return None,
+    };
+    let base_dir = data_dir.join(rel_base);
+    let Ok(entries) = fs::read_dir(&base_dir) else {
+        return None;
+    };
+    let mut found: Vec<(String, std::time::SystemTime)> = Vec::new();
+    for entry in entries.flatten() {
+        let ver_name = entry.file_name().to_string_lossy().to_string();
+        if ver_name.starts_with('.') || ver_name.contains("..") {
+            continue;
+        }
+        let candidate = entry.path().join("unix_args.txt");
+        if let Ok(meta) = fs::metadata(&candidate) {
+            if meta.is_file() {
+                let rel = format!("{}/{}/unix_args.txt", rel_base, ver_name);
+                if is_safe_relative_args_file(&rel) {
+                    let mtime = meta.modified().unwrap_or(std::time::UNIX_EPOCH);
+                    found.push((rel, mtime));
+                }
+            }
+        }
+    }
+    found.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| b.0.cmp(&a.0)));
+    found.into_iter().next().map(|(rel, _)| rel)
+}
+
+pub fn parse_forge_jar_metadata(filename: &str) -> (Option<String>, Option<String>) {
+    static FORGE_RE: OnceLock<Regex> = OnceLock::new();
+    let re = FORGE_RE.get_or_init(|| {
+        Regex::new(r"^forge-([0-9]+\.[0-9]+(?:\.[0-9]+)?)-([0-9A-Za-z._+-]+?)(?:-universal)?\.jar$")
+            .unwrap()
+    });
+    if let Some(caps) = re.captures(filename) {
+        return (Some(caps[1].to_string()), Some(caps[2].to_string()));
+    }
+    (None, None)
 }
 
 pub fn parse_paper_jar_metadata(filename: &str) -> (Option<String>, Option<String>) {
@@ -282,10 +373,17 @@ pub fn parse_vanilla_jar_metadata(filename: &str) -> Option<String> {
 }
 
 pub fn detect_server_software(cfg: &MinecraftConfig) -> InstalledSoftwareInfo {
-    // 1. Prefer explicit .deneb-engine.json manifest if its JAR exists on disk
+    // 1. Prefer explicit .deneb-engine.json manifest if its target file exists on disk
     if let Some(manifest) = read_engine_manifest(&cfg.data_dir) {
-        let jar_path = cfg.data_dir.join(&manifest.jar_filename);
-        if jar_path.is_file() {
+        let target_exists = match manifest.launch_mode {
+            LaunchMode::Jar => cfg.data_dir.join(&manifest.jar_filename).is_file(),
+            LaunchMode::ArgsFile => manifest
+                .args_file
+                .as_deref()
+                .map(|rel| cfg.data_dir.join(rel).is_file())
+                .unwrap_or(false),
+        };
+        if target_exists {
             let java_major = if SUPPORTED_JAVA_MAJORS.contains(&manifest.java_major) {
                 manifest.java_major
             } else {
@@ -297,9 +395,16 @@ pub fn detect_server_software(cfg: &MinecraftConfig) -> InstalledSoftwareInfo {
                 .build
                 .or_else(|| manifest.loader_version.clone());
 
+            let (jar_name, args_file) = match manifest.launch_mode {
+                LaunchMode::Jar => (Some(manifest.jar_filename), None),
+                LaunchMode::ArgsFile => (None, manifest.args_file),
+            };
+
             return InstalledSoftwareInfo {
                 engine: Some(manifest.engine),
-                jar_name: Some(manifest.jar_filename),
+                jar_name,
+                launch_mode: manifest.launch_mode,
+                args_file,
                 mc_version: Some(manifest.mc_version),
                 build,
                 loader_version: manifest.loader_version,
@@ -311,9 +416,74 @@ pub fn detect_server_software(cfg: &MinecraftConfig) -> InstalledSoftwareInfo {
         }
     }
 
-    // 2. Fallback scan for legacy/manual JAR installs without .deneb-engine.json
+    // 2. Fallback scan for legacy/manual installs without .deneb-engine.json
+    if let Some(nf_args) = find_unix_args_file(&cfg.data_dir, EngineType::NeoForge) {
+        let ver_dir = nf_args
+            .split('/')
+            .nth(4)
+            .map(String::from);
+        let mc_guess = ver_dir.as_deref().and_then(|v| {
+            let parts: Vec<&str> = v.split('.').collect();
+            if parts.len() >= 2 {
+                let maj: u32 = parts[0].parse().ok()?;
+                let min: u32 = parts[1].parse().ok()?;
+                if maj >= 26 {
+                    Some(format!("{}.{}", maj, min))
+                } else if min == 0 {
+                    Some(format!("1.{}", maj))
+                } else {
+                    Some(format!("1.{}.{}", maj, min))
+                }
+            } else {
+                None
+            }
+        });
+        let java_major = required_java_major_for_mc(mc_guess.as_deref());
+        let (java_bin, java_label) = select_java_for_mc(mc_guess.as_deref(), cfg);
+        return InstalledSoftwareInfo {
+            engine: Some(EngineType::NeoForge),
+            jar_name: None,
+            launch_mode: LaunchMode::ArgsFile,
+            args_file: Some(nf_args),
+            mc_version: mc_guess,
+            build: ver_dir,
+            loader_version: None,
+            launcher_version: None,
+            selected_java_major: java_major,
+            selected_java_bin: java_bin.display().to_string(),
+            selected_java_label: java_label.to_string(),
+        };
+    }
+
+    if let Some(fg_args) = find_unix_args_file(&cfg.data_dir, EngineType::Forge) {
+        let ver_dir = fg_args.split('/').nth(4).map(String::from);
+        let (mc_guess, build_guess) = match ver_dir.as_deref() {
+            Some(v) => match v.split_once('-') {
+                Some((mc, b)) => (Some(mc.to_string()), Some(b.to_string())),
+                None => (None, Some(v.to_string())),
+            },
+            None => (None, None),
+        };
+        let java_major = required_java_major_for_mc(mc_guess.as_deref());
+        let (java_bin, java_label) = select_java_for_mc(mc_guess.as_deref(), cfg);
+        return InstalledSoftwareInfo {
+            engine: Some(EngineType::Forge),
+            jar_name: None,
+            launch_mode: LaunchMode::ArgsFile,
+            args_file: Some(fg_args),
+            mc_version: mc_guess,
+            build: build_guess,
+            loader_version: None,
+            launcher_version: None,
+            selected_java_major: java_major,
+            selected_java_bin: java_bin.display().to_string(),
+            selected_java_label: java_label.to_string(),
+        };
+    }
+
     let mut fabric_candidates: Vec<(String, std::time::SystemTime)> = Vec::new();
     let mut paper_candidates: Vec<(String, std::time::SystemTime)> = Vec::new();
+    let mut forge_candidates: Vec<(String, std::time::SystemTime)> = Vec::new();
     let mut vanilla_candidates: Vec<(String, std::time::SystemTime)> = Vec::new();
     let mut has_launch_jar = false;
     let mut has_server_jar = false;
@@ -333,6 +503,11 @@ pub fn detect_server_software(cfg: &MinecraftConfig) -> InstalledSoftwareInfo {
                 has_launch_jar = true;
             } else if name.starts_with("paper-") && name.ends_with(".jar") {
                 paper_candidates.push((name, mtime));
+            } else if name.starts_with("forge-")
+                && name.ends_with(".jar")
+                && !name.ends_with("-installer.jar")
+            {
+                forge_candidates.push((name, mtime));
             } else if (name.starts_with("vanilla-server-") || name.starts_with("minecraft_server."))
                 && name.ends_with(".jar")
             {
@@ -348,6 +523,7 @@ pub fn detect_server_software(cfg: &MinecraftConfig) -> InstalledSoftwareInfo {
     };
     sort_newest(&mut fabric_candidates);
     sort_newest(&mut paper_candidates);
+    sort_newest(&mut forge_candidates);
     sort_newest(&mut vanilla_candidates);
 
     let (engine, jar_name, mc_version, build, loader_version, launcher_version) =
@@ -367,6 +543,9 @@ pub fn detect_server_software(cfg: &MinecraftConfig) -> InstalledSoftwareInfo {
         } else if let Some((best, _)) = paper_candidates.into_iter().next() {
             let (mc, b) = parse_paper_jar_metadata(&best);
             (Some(EngineType::Paper), Some(best), mc, b, None, None)
+        } else if let Some((best, _)) = forge_candidates.into_iter().next() {
+            let (mc, b) = parse_forge_jar_metadata(&best);
+            (Some(EngineType::Forge), Some(best), mc, b, None, None)
         } else if let Some((best, _)) = vanilla_candidates.into_iter().next() {
             let mc = parse_vanilla_jar_metadata(&best);
             (Some(EngineType::Vanilla), Some(best), mc, None, None, None)
@@ -389,6 +568,8 @@ pub fn detect_server_software(cfg: &MinecraftConfig) -> InstalledSoftwareInfo {
     InstalledSoftwareInfo {
         engine,
         jar_name,
+        launch_mode: LaunchMode::Jar,
+        args_file: None,
         mc_version,
         build,
         loader_version,
@@ -575,6 +756,8 @@ mod tests {
             mc_version: "1.12.2".to_string(),
             build: None,
             jar_filename: "vanilla-server-1.12.2.jar".to_string(),
+            launch_mode: LaunchMode::Jar,
+            args_file: None,
             java_major: 8,
             loader_version: None,
             launcher_version: None,
@@ -610,6 +793,83 @@ mod tests {
         assert_eq!(fab.mc_version.as_deref(), Some("26.1"));
         assert_eq!(fab.loader_version.as_deref(), Some("0.19.3"));
         assert_eq!(fab.selected_java_major, 25);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_detect_forge_and_neoforge_args_file_and_classic_jar() {
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("deneb_detect_forge_test_{}", nanos));
+        fs::create_dir_all(&dir).unwrap();
+
+        let mut cfg = test_mc_cfg();
+        cfg.data_dir = dir.clone();
+
+        // NeoForge args_file manifest
+        let nf_rel = "libraries/net/neoforged/neoforge/21.4.120/unix_args.txt";
+        fs::create_dir_all(dir.join("libraries/net/neoforged/neoforge/21.4.120")).unwrap();
+        fs::write(dir.join(nf_rel), b"-p libraries\n").unwrap();
+        let nf_manifest = EngineManifest {
+            engine: EngineType::NeoForge,
+            mc_version: "1.21.4".to_string(),
+            build: Some("21.4.120".to_string()),
+            jar_filename: String::new(),
+            launch_mode: LaunchMode::ArgsFile,
+            args_file: Some(nf_rel.to_string()),
+            java_major: 21,
+            loader_version: None,
+            launcher_version: None,
+        };
+        fs::write(
+            dir.join(ENGINE_MANIFEST_FILENAME),
+            serde_json::to_string_pretty(&nf_manifest).unwrap(),
+        )
+        .unwrap();
+
+        let nf = detect_server_software(&cfg);
+        assert!(nf.is_installed());
+        assert_eq!(nf.engine, Some(EngineType::NeoForge));
+        assert_eq!(nf.launch_mode, LaunchMode::ArgsFile);
+        assert_eq!(nf.args_file.as_deref(), Some(nf_rel));
+        assert_eq!(nf.jar_name, None);
+        assert_eq!(nf.selected_java_major, 21);
+
+        // Classic Forge JAR manifest (< 1.17)
+        fs::write(dir.join("forge-1.12.2-14.23.5.2860.jar"), b"PKforge").unwrap();
+        let fg_manifest = EngineManifest {
+            engine: EngineType::Forge,
+            mc_version: "1.12.2".to_string(),
+            build: Some("14.23.5.2860".to_string()),
+            jar_filename: "forge-1.12.2-14.23.5.2860.jar".to_string(),
+            launch_mode: LaunchMode::Jar,
+            args_file: None,
+            java_major: 8,
+            loader_version: None,
+            launcher_version: None,
+        };
+        fs::write(
+            dir.join(ENGINE_MANIFEST_FILENAME),
+            serde_json::to_string_pretty(&fg_manifest).unwrap(),
+        )
+        .unwrap();
+
+        let fg = detect_server_software(&cfg);
+        assert!(fg.is_installed());
+        assert_eq!(fg.engine, Some(EngineType::Forge));
+        assert_eq!(fg.launch_mode, LaunchMode::Jar);
+        assert_eq!(fg.selected_java_major, 8);
+        assert_eq!(fg.build.as_deref(), Some("14.23.5.2860"));
+
+        assert!(!is_safe_relative_args_file("../unix_args.txt"));
+        assert!(!is_safe_relative_args_file("/etc/unix_args.txt"));
+        assert!(!is_safe_relative_args_file("libraries/foo/bar.txt"));
+        assert!(is_safe_relative_args_file(nf_rel));
 
         let _ = fs::remove_dir_all(&dir);
     }

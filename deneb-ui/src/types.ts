@@ -56,11 +56,15 @@ export interface MetricsSnapshot {
   storage_updated_at?: string | null;
 }
 
-export type EngineType = "vanilla" | "paper" | "fabric";
+export type EngineType = "vanilla" | "paper" | "fabric" | "forge" | "neoforge";
+
+export type LaunchMode = "jar" | "args_file";
 
 export interface InstalledFabricInfo {
   engine?: EngineType | null;
   jar_name: string | null;
+  launch_mode?: LaunchMode;
+  args_file?: string | null;
   mc_version: string | null;
   build?: string | null;
   loader_version: string | null;
@@ -306,6 +310,18 @@ export interface PaperBuildsResponse {
   builds: PaperBuildItem[];
 }
 
+export interface EngineBuildItem {
+  version: string;
+  channel: string;
+  full_version?: string | null;
+}
+
+export interface EngineBuildsResponse {
+  engine: EngineType;
+  mc_version: string;
+  builds: EngineBuildItem[];
+}
+
 export interface SoftwareVersionsResponse {
   installed: InstalledSoftwareInfo;
   versions: SoftwareVersionItem[];
@@ -326,6 +342,7 @@ export interface SoftwareInstallResponse {
   ok: boolean;
   engine: EngineType;
   jar_name: string;
+  args_file?: string | null;
   installed: InstalledSoftwareInfo;
 }
 

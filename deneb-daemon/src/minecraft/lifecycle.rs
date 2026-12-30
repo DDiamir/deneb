@@ -1,9 +1,12 @@
-use super::fabric_detect::{detect_server_software, filter_jvm_args_for_java, java_major_from_label};
+use super::fabric_detect::{
+    detect_server_software, filter_jvm_args_for_java, is_safe_relative_args_file,
+    java_major_from_label,
+};
 use super::ServerManager;
 use crate::backups;
 use crate::config::relative_to_home;
 use crate::ftp;
-use crate::models::{BackupItem, BackupsListResponse, ServerStatus, WsEvent};
+use crate::models::{BackupItem, BackupsListResponse, LaunchMode, ServerStatus, WsEvent};
 use anyhow::{anyhow, bail, Context, Result};
 use chrono::Utc;
 use std::path::PathBuf;
@@ -43,17 +46,16 @@ impl ServerManager {
         let data_dir = &cfg.minecraft.data_dir;
 
         let software_info = detect_server_software(&cfg.minecraft);
-        let jar_name = software_info.jar_name.clone().ok_or_else(|| {
-            anyhow!(
-                "No server JAR found in {}. Install Vanilla, Paper, or Fabric from the Server Software tab.",
+        if !software_info.is_installed() {
+            bail!(
+                "No server software found in {}. Install Vanilla, Paper, Fabric, Forge, or NeoForge from the Server Software tab.",
                 data_dir.display()
-            )
-        })?;
+            );
+        }
         let engine_label = software_info
             .engine
             .map(|e| e.display_name())
             .unwrap_or("Minecraft");
-        let jar_path = data_dir.join(&jar_name);
         let java_bin = PathBuf::from(&software_info.selected_java_bin);
         let java_major = if software_info.selected_java_major > 0 {
             software_info.selected_java_major
@@ -82,11 +84,41 @@ impl ServerManager {
         cmd.current_dir(data_dir)
             .arg("-Xms2G")
             .arg(format!("-Xmx{}", mem))
-            .args(&jvm_args)
-            .arg("-jar")
-            .arg(&jar_path)
-            .arg("nogui")
-            .stdin(Stdio::piped())
+            .args(&jvm_args);
+
+        let launch_target_desc = match software_info.launch_mode {
+            LaunchMode::ArgsFile => {
+                let rel_args = software_info
+                    .args_file
+                    .clone()
+                    .ok_or_else(|| anyhow!("Missing unix_args.txt path in engine manifest"))?;
+                if !is_safe_relative_args_file(&rel_args) {
+                    bail!("Unsafe unix_args.txt path in engine manifest: '{}'", rel_args);
+                }
+                let full_args_path = data_dir.join(&rel_args);
+                if !full_args_path.is_file() {
+                    bail!(
+                        "Expected launch args file not found at {}. Reinstall from the Server Software tab.",
+                        full_args_path.display()
+                    );
+                }
+                cmd.arg(format!("@{}", rel_args)).arg("nogui");
+                format!("@{}", rel_args)
+            }
+            LaunchMode::Jar => {
+                let jar_name = software_info.jar_name.clone().ok_or_else(|| {
+                    anyhow!(
+                        "No server JAR found in {}. Install Vanilla, Paper, Fabric, Forge, or NeoForge from the Server Software tab.",
+                        data_dir.display()
+                    )
+                })?;
+                let jar_path = data_dir.join(&jar_name);
+                cmd.arg("-jar").arg(&jar_path).arg("nogui");
+                jar_name
+            }
+        };
+
+        cmd.stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(false);
@@ -94,7 +126,7 @@ impl ServerManager {
         info!(
             "Starting {} ({}) with {} ({}) and memory -Xms2G -Xmx{}",
             engine_label,
-            jar_name,
+            launch_target_desc,
             software_info.selected_java_label,
             java_bin.display(),
             mem
@@ -104,7 +136,7 @@ impl ServerManager {
             format!(
                 "Failed to spawn Java ({}) with {}",
                 java_bin.display(),
-                jar_path.display()
+                launch_target_desc
             )
         })?;
 
@@ -133,7 +165,7 @@ impl ServerManager {
             "INFO",
             format!(
                 "Launching {} ({}) with {} (RAM -Xms2G -Xmx{}, PID {:?})",
-                engine_label, jar_name, software_info.selected_java_label, mem, pid
+                engine_label, launch_target_desc, software_info.selected_java_label, mem, pid
             ),
         )
         .await;

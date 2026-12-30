@@ -667,7 +667,7 @@
             <div class="panel-header">
               <div>
                 <h2>Server Software</h2>
-                <p class="muted-text">Install, switch, or uninstall <strong>Vanilla</strong>, <strong>Paper</strong>, or <strong>Fabric</strong> (1.14+) engines</p>
+                <p class="muted-text">Install, switch, or uninstall <strong>Vanilla</strong>, <strong>Paper</strong>, <strong>Fabric</strong> (1.14+), <strong>Forge</strong>, or <strong>NeoForge</strong> (1.20.2+)</p>
               </div>
               <button class="btn btn-secondary btn-sm" id="btn-software-refresh">Refresh catalog</button>
             </div>
@@ -685,13 +685,13 @@
                   <dd id="software-cur-mc">--</dd>
                   <dt>Build / Loader</dt>
                   <dd id="software-cur-build">--</dd>
-                  <dt>JAR File</dt>
+                  <dt>Launch Target</dt>
                   <dd><code id="software-cur-jar">--</code></dd>
                   <dt>Automatic Java Runtime</dt>
                   <dd><span class="badge" id="software-cur-java">--</span></dd>
                 </dl>
                 <div class="software-card-footer">
-                  <small class="muted-text">Uninstalling removes only the JAR and manifest; worlds, addons, and configs stay intact.</small>
+                  <small class="muted-text">Removes only server engine files (JAR, <code>libraries/</code>, run scripts, manifest); worlds, addons, and configs stay intact.</small>
                   <button type="button" class="btn btn-danger btn-sm" id="btn-software-uninstall" disabled>
                     Uninstall Software
                   </button>
@@ -731,6 +731,16 @@
                     <select id="software-paper-build-select" class="input"></select>
                   </div>
 
+                  <div class="form-group hidden" id="software-forge-options">
+                    <label for="software-forge-build-select">Forge Build</label>
+                    <select id="software-forge-build-select" class="input"></select>
+                  </div>
+
+                  <div class="form-group hidden" id="software-neoforge-options">
+                    <label for="software-neoforge-build-select">NeoForge Version</label>
+                    <select id="software-neoforge-build-select" class="input"></select>
+                  </div>
+
                   <div class="form-stack hidden" id="software-fabric-options">
                     <div class="form-group">
                       <label for="software-loader-select">Fabric Loader Version</label>
@@ -741,6 +751,17 @@
                       <label for="software-installer-select">Fabric Installer Version</label>
                       <select id="software-installer-select" class="input"></select>
                     </div>
+                  </div>
+
+                  <div class="software-installer-note hidden" id="software-installer-note">
+                    Downloads the official installer JAR and executes <code>--installServer</code>. This can take 1–3 minutes; check <strong>Console</strong> for live progress.
+                  </div>
+
+                  <div class="software-install-progress hidden" id="software-install-progress">
+                    <span id="software-install-progress-text">Installing server software...</span>
+                    <button type="button" class="btn btn-secondary btn-sm" id="btn-software-open-console">
+                      View Console
+                    </button>
                   </div>
 
                   <div class="java-preview" id="software-java-preview">

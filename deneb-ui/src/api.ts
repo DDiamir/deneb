@@ -8,6 +8,7 @@ import type {
   DatapackItem,
   DatapacksListResponse,
   EndpointProbeResult,
+  EngineBuildsResponse,
   FabricUpdateResponse,
   FabricVersionsResponse,
   JavaRuntimeInfo,
@@ -505,6 +506,14 @@ export class DaemonClient {
 
   getPaperBuilds(mcVersion: string): Promise<PaperBuildsResponse> {
     return this.request(`/api/software/paper/${encodeURIComponent(mcVersion)}/builds`);
+  }
+
+  getForgeBuilds(mcVersion: string): Promise<EngineBuildsResponse> {
+    return this.request(`/api/software/forge/${encodeURIComponent(mcVersion)}/builds`);
+  }
+
+  getNeoForgeBuilds(mcVersion: string): Promise<EngineBuildsResponse> {
+    return this.request(`/api/software/neoforge/${encodeURIComponent(mcVersion)}/builds`);
   }
 
   installSoftware(req: SoftwareInstallRequest): Promise<SoftwareInstallResponse> {

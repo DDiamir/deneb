@@ -202,6 +202,8 @@ function resetServerRuntimeView(): void {
   state.fabricVersions = null;
   state.softwareVersions = null;
   state.paperBuildsCache = {};
+  state.forgeBuildsCache = {};
+  state.neoforgeBuildsCache = {};
   state.daemonConfig = null;
   state.javaRuntimes = [];
   state.javaBusyMajor = null;
@@ -539,7 +541,7 @@ function wireEvents(): void {
   wireConsoleEvents();
   wirePlayersEvents();
   wireModsAndPropertiesEvents();
-  wireSoftwareEvents();
+  wireSoftwareEvents(switchMainTab);
 }
 
 async function bootstrap(): Promise<void> {

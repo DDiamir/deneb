@@ -396,10 +396,19 @@ export function renderStatusAndControls(): void {
         ? "Paper"
         : info?.engine === "fabric"
           ? "Fabric"
-          : null;
+          : info?.engine === "forge"
+            ? "Forge"
+            : info?.engine === "neoforge"
+              ? "NeoForge"
+              : null;
 
   if (info) {
-    const mc = info.mc_version ? `MC ${info.mc_version}` : "No JAR";
+    const isInstalled = Boolean(info.jar_name || info.args_file);
+    const launchTarget =
+      info.launch_mode === "args_file" && info.args_file
+        ? `@${info.args_file}`
+        : (info.jar_name ?? "Not detected");
+    const mc = info.mc_version ? `MC ${info.mc_version}` : "No Software";
     const enginePrefix = engineLabel ? `${engineLabel} · ` : "";
     $("fabric-meta-pill").textContent = `${enginePrefix}${mc} · ${info.selected_java_label} · ${state.memory}`;
 
@@ -410,19 +419,19 @@ export function renderStatusAndControls(): void {
           ? `Loader ${info.loader_version}`
           : info.build || info.loader_version || "--";
 
-    overviewFabricEl.textContent = info.jar_name
+    overviewFabricEl.textContent = isInstalled
       ? `${engineLabel ? `${engineLabel} ` : ""}${info.mc_version ?? ""}${buildText !== "--" ? ` · ${buildText}` : ""}`.trim()
-      : "No server JAR installed";
-    overviewFabricEl.className = info.jar_name ? "summary-val-strong" : "summary-val-warn";
+      : "No server software installed";
+    overviewFabricEl.className = isInstalled ? "summary-val-strong" : "summary-val-warn";
     overviewJavaEl.textContent = info.selected_java_label;
     overviewJavaEl.className = "summary-val-tech";
     $("software-cur-engine").textContent = engineLabel ?? "--";
     $("software-cur-mc").textContent = info.mc_version ?? "--";
     $("software-cur-build").textContent = buildText;
-    $("software-cur-jar").textContent = info.jar_name ?? "Not detected";
+    $("software-cur-jar").textContent = launchTarget;
     $("software-cur-java").textContent = `${info.selected_java_label} (${info.selected_java_bin})`;
-    softwareCurrentCard.classList.toggle("fabric-missing", !info.jar_name);
-    if (info.jar_name) {
+    softwareCurrentCard.classList.toggle("fabric-missing", !isInstalled);
+    if (isInstalled) {
       softwareInstalledBadge.textContent = "Installed";
       softwareInstalledBadge.className = "badge fabric-installed-badge fabric-installed-ok";
     } else {
