@@ -8,6 +8,7 @@ export type ServerStatus =
 export interface ServerProfile {
   id: string;
   server_name: string;
+  host_name?: string;
   primary_url: string;
   secondary_url: string;
   auth_token: string;
@@ -30,6 +31,9 @@ export interface EndpointProbeResult {
   server_jar_present: boolean | null;
   eula_accepted: boolean | null;
   ftp_available: boolean | null;
+  host_name?: string | null;
+  daemon_port?: number | null;
+  instance_id?: string | null;
   error: string | null;
 }
 
@@ -110,6 +114,9 @@ export interface StatusResponse {
   eula_accepted: boolean;
   ftp_available: boolean;
   data_dir: string;
+  host_name?: string | null;
+  daemon_port?: number;
+  instance_id?: string;
   auto_restart_enabled: boolean;
   auto_restart_interval_minutes: number;
   auto_restart_backup: boolean;
@@ -180,6 +187,9 @@ export type WsEvent =
       eula_accepted: boolean;
       ftp_available: boolean;
       data_dir: string;
+      host_name?: string | null;
+      daemon_port?: number;
+      instance_id?: string;
       auto_restart_enabled: boolean;
       auto_restart_interval_minutes: number;
       auto_restart_backup: boolean;
@@ -202,6 +212,9 @@ export type WsEvent =
       eula_accepted: boolean;
       ftp_available: boolean;
       data_dir: string;
+      host_name?: string | null;
+      daemon_port?: number;
+      instance_id?: string;
       auto_restart_enabled: boolean;
       auto_restart_interval_minutes: number;
       auto_restart_backup: boolean;

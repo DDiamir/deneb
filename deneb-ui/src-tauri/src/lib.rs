@@ -10,6 +10,8 @@ pub struct ServerProfile {
     pub id: String,
     #[serde(default = "default_server_name")]
     pub server_name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host_name: Option<String>,
     #[serde(default)]
     pub primary_url: String,
     #[serde(default)]
@@ -73,6 +75,12 @@ pub fn normalize_endpoint_url(raw: &str) -> String {
 fn normalize_profile(p: ServerProfile) -> ServerProfile {
     let name = p.server_name.trim();
     let id = p.id.trim();
+    let host_name = p
+        .host_name
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(String::from);
     ServerProfile {
         id: if id.is_empty() {
             "default".to_string()
@@ -84,6 +92,7 @@ fn normalize_profile(p: ServerProfile) -> ServerProfile {
         } else {
             name.to_string()
         },
+        host_name,
         primary_url: normalize_endpoint_url(&p.primary_url),
         secondary_url: normalize_endpoint_url(&p.secondary_url),
         auth_token: p.auth_token.trim().to_string(),
@@ -122,6 +131,12 @@ pub struct EndpointProbeResult {
     pub server_jar_present: Option<bool>,
     pub eula_accepted: Option<bool>,
     pub ftp_available: Option<bool>,
+    #[serde(default)]
+    pub host_name: Option<String>,
+    #[serde(default)]
+    pub daemon_port: Option<u16>,
+    #[serde(default)]
+    pub instance_id: Option<String>,
     pub error: Option<String>,
 }
 
@@ -138,6 +153,12 @@ struct HealthResponse {
     eula_accepted: Option<bool>,
     #[serde(default)]
     ftp_available: Option<bool>,
+    #[serde(default)]
+    host_name: Option<String>,
+    #[serde(default)]
+    daemon_port: Option<u16>,
+    #[serde(default)]
+    instance_id: Option<String>,
 }
 
 fn settings_file_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
@@ -220,6 +241,7 @@ fn get_settings(app: tauri::AppHandle) -> Result<AppSettings, String> {
             let profile = normalize_profile(ServerProfile {
                 id: "default".to_string(),
                 server_name: legacy.server_name,
+                host_name: None,
                 primary_url: primary,
                 secondary_url: legacy.secondary_url,
                 auth_token: legacy.auth_token,
@@ -300,6 +322,19 @@ async fn probe_single(
         server_jar_present: health.server_jar_present,
         eula_accepted: health.eula_accepted,
         ftp_available: health.ftp_available,
+        host_name: health
+            .host_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(String::from),
+        daemon_port: health.daemon_port,
+        instance_id: health
+            .instance_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(String::from),
         error: None,
     })
 }
@@ -316,6 +351,9 @@ fn failed_probe(error: String) -> EndpointProbeResult {
         server_jar_present: None,
         eula_accepted: None,
         ftp_available: None,
+        host_name: None,
+        daemon_port: None,
+        instance_id: None,
         error: Some(error),
     }
 }

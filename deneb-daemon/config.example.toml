@@ -4,6 +4,8 @@
 [server]
 bind_host = "0.0.0.0"
 port = 8765
+# Nombre opcional de la máquina host (si se omite, se detecta automáticamente el hostname del sistema)
+# host_name = "rigel"
 # Cambia este token por una clave secreta larga y compártela con deneb-ui
 auth_token = "CHANGE_ME_SECRET_TOKEN"
 

@@ -70,6 +70,9 @@ export function renderServerSelector(): void {
     const addrEl = document.createElement("span");
     addrEl.className = "sidebar-server-addr";
     addrEl.textContent = getProfileEndpointLabel(srv);
+    if (srv.primary_url) {
+      btn.title = `Daemon endpoint: ${srv.primary_url}`;
+    }
 
     btn.append(nameEl, addrEl);
     btn.addEventListener("click", async () => {
@@ -104,6 +107,7 @@ export function setSettingsTab(tab: "connection" | "daemon"): void {
 interface UniqueServerHost {
   key: string;
   hostLabel: string;
+  hostName: string | null;
   representative: ServerProfile;
   instanceCount: number;
 }
@@ -144,11 +148,17 @@ function getUniqueServerHosts(): UniqueServerHost[] {
     const hostLabel =
       extractEndpointHost(representative.primary_url) ||
       extractEndpointHost(representative.secondary_url) ||
-      representative.server_name;
+      representative.host_name?.trim() ||
+      representative.id;
+    const hostName =
+      representative.host_name?.trim() ||
+      group.profiles.find((p) => p.host_name?.trim())?.host_name?.trim() ||
+      null;
     const key = Array.from(group.keys)[0] ?? representative.id;
     return {
       key,
       hostLabel,
+      hostName,
       representative,
       instanceCount: group.profiles.length,
     };
@@ -166,10 +176,17 @@ function populateTargetHostSelect(): void {
   for (const h of hosts) {
     const opt = document.createElement("option");
     opt.value = h.representative.id;
-    opt.textContent =
-      h.instanceCount > 1
-        ? `${h.hostLabel} (${h.instanceCount} instances · ${h.representative.server_name})`
-        : `${h.hostLabel} — ${h.representative.server_name}`;
+    const hasDistinctName =
+      h.hostName && h.hostName.toLowerCase() !== h.hostLabel.toLowerCase();
+    if (hasDistinctName) {
+      opt.textContent =
+        h.instanceCount > 1
+          ? `${h.hostName} (${h.hostLabel}) · ${h.instanceCount} instances`
+          : `${h.hostName} (${h.hostLabel})`;
+    } else {
+      opt.textContent =
+        h.instanceCount > 1 ? `${h.hostLabel} (${h.instanceCount} instances)` : h.hostLabel;
+    }
     select.appendChild(opt);
   }
 
@@ -239,12 +256,14 @@ export function openSettingsModal(
     $<HTMLInputElement>("cfg-server-name").value = isFirstServer
       ? "Main Server"
       : `Server ${state.appSettings.servers.length + 1}`;
+    $<HTMLInputElement>("cfg-host-name").value = "";
     $<HTMLInputElement>("cfg-primary-url").value = "";
     $<HTMLInputElement>("cfg-secondary-url").value = "";
     $<HTMLInputElement>("cfg-token").value = "";
     $<HTMLInputElement>("cfg-ftp-user").value = "";
   } else {
     $<HTMLInputElement>("cfg-server-name").value = active.server_name;
+    $<HTMLInputElement>("cfg-host-name").value = active.host_name ?? "";
     $<HTMLInputElement>("cfg-primary-url").value = active.primary_url;
     $<HTMLInputElement>("cfg-secondary-url").value = active.secondary_url;
     $<HTMLInputElement>("cfg-token").value = active.auth_token;
@@ -554,9 +573,14 @@ export async function testConnectionFromModal(): Promise<void> {
       probe.total_ram_mb != null ? ` · Host RAM: ${formatMbGiB(probe.total_ram_mb)}` : "";
 
     if (probe.auth_ok) {
+      const hostNameInput = $<HTMLInputElement>("cfg-host-name");
+      if (probe.host_name && !hostNameInput.value.trim()) {
+        hostNameInput.value = probe.host_name;
+      }
+      const hostNameText = probe.host_name ? ` · Host: ${probe.host_name}` : "";
       setProbeResult(
         "ok",
-        `Connected (${modeLabel} · ${probe.base_url}) · Latency: ${latency}${ramText} · Auth: OK`,
+        `Connected (${modeLabel} · ${probe.base_url})${hostNameText} · Latency: ${latency}${ramText} · Auth: OK`,
       );
     } else {
       setProbeResult(
@@ -615,7 +639,7 @@ export function wireSettingsEvents(): void {
 
     const targetProfile = state.appSettings.servers.find((s) => s.id === targetSelect.value);
     if (!targetProfile) {
-      setNewInstanceStatus("error", "Select a valid Target Server PC.");
+      setNewInstanceStatus("error", "Select a valid Target Host.");
       return;
     }
 
@@ -627,12 +651,13 @@ export function wireSettingsEvents(): void {
     closeBtn.disabled = true;
     modeBtns.forEach((b) => (b.disabled = true));
     createLabel.textContent = "Creating Instance...";
-    setNewInstanceStatus("warn", "Connecting to target Server PC and provisioning new instance...");
+    setNewInstanceStatus("warn", "Connecting to target host and provisioning new instance...");
 
     let createdSuccess = false;
     try {
       const active = getActiveProfile();
       let targetClient: DaemonClient | null = null;
+      let detectedHostName = targetProfile.host_name?.trim() || "";
 
       if (
         active &&
@@ -642,22 +667,28 @@ export function wireSettingsEvents(): void {
         state.connection.auth_ok
       ) {
         targetClient = state.client;
+        if (!detectedHostName && state.hostName) {
+          detectedHostName = state.hostName;
+        }
       } else {
         const probe = await detectBestEndpoint(targetProfile);
         if (!probe.connected) {
-          throw new Error(probe.error ?? "Target Server PC is unreachable.");
+          throw new Error(probe.error ?? "Target Host is unreachable.");
         }
         if (!probe.auth_ok) {
           throw new Error(
-            "Target Server PC responded, but its authentication token is invalid or missing.",
+            "Target Host responded, but its authentication token is invalid or missing.",
           );
         }
         targetClient = new DaemonClient(probe.base_url, targetProfile.auth_token);
+        if (!detectedHostName && probe.host_name) {
+          detectedHostName = probe.host_name;
+        }
       }
 
       setNewInstanceStatus(
         "warn",
-        "Creating isolated directories, config, and systemd service on Server PC...",
+        "Creating isolated directories, config, and systemd service on target host...",
       );
       const created = await targetClient.createInstance();
 
@@ -665,6 +696,7 @@ export function wireSettingsEvents(): void {
       const newProfile: ServerProfile = {
         id: generateProfileId(),
         server_name: serverName,
+        ...(detectedHostName ? { host_name: detectedHostName } : {}),
         primary_url: replaceEndpointPort(targetProfile.primary_url, created.port),
         secondary_url: targetProfile.secondary_url.trim()
           ? replaceEndpointPort(targetProfile.secondary_url, created.port)
@@ -764,9 +796,11 @@ export function wireSettingsEvents(): void {
 
     const active = getActiveProfile();
     const isAdd = state.settingsMode === "add" || !active;
+    const hostName = $<HTMLInputElement>("cfg-host-name").value.trim();
     const profile: ServerProfile = {
       id: isAdd ? generateProfileId() : active.id,
       server_name: $<HTMLInputElement>("cfg-server-name").value.trim() || "Minecraft Server",
+      ...(hostName ? { host_name: hostName } : {}),
       primary_url: primaryUrl,
       secondary_url: secondaryUrl,
       auth_token: $<HTMLInputElement>("cfg-token").value.trim(),

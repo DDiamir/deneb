@@ -68,7 +68,7 @@
               type="button"
               class="address-chip"
               id="btn-copy-address"
-              title="Copy server address (host:port)"
+              title="Copy Minecraft game address (host:port)"
             >
               <code id="header-server-address">--</code>
               <span class="address-chip-action" id="btn-copy-address-label">Copy Address</span>
@@ -228,7 +228,7 @@
                 <span class="metric-label">Server Uptime</span>
                 <span class="metric-value" id="metric-uptime">--</span>
                 <div class="metric-bar"><div class="metric-bar-fill metric-bar-muted" id="metric-uptime-bar"></div></div>
-                <span class="metric-sub" id="metric-host-uptime-sub">Host uptime: --</span>
+                <span class="metric-sub" id="metric-host-uptime-sub">Host Uptime: --</span>
               </div>
               <div class="metric-chip">
                 <span class="metric-label">Online Players</span>
@@ -253,7 +253,7 @@
               </div>
               <div class="metric-chip storage-metric-chip">
                 <div class="metric-chip-top">
-                  <span class="metric-label">Server Disk Usage</span>
+                  <span class="metric-label">Host Disk Usage</span>
                   <span class="metric-pct-pill" id="metric-host-disk-pct">--%</span>
                 </div>
                 <span class="metric-value" id="metric-host-disk">-- / --</span>
@@ -273,14 +273,18 @@
                     type="button"
                     class="btn btn-secondary btn-sm"
                     id="btn-overview-copy-address"
-                    title="Copy server address"
+                    title="Copy Minecraft game address"
                   >
                     <span id="btn-overview-copy-address-label">Copy Address</span>
                   </button>
                 </div>
                 <dl class="info-dl overview-summary-dl">
-                  <dt>Server Address</dt>
+                  <dt>Game Address</dt>
                   <dd><code id="overview-server-address">--</code></dd>
+                  <dt>Host</dt>
+                  <dd id="overview-host-text">--</dd>
+                  <dt>Instance</dt>
+                  <dd><code id="overview-instance-text">--</code></dd>
                   <dt>Status</dt>
                   <dd><span class="summary-status-value summary-status-offline" id="overview-status-text">OFFLINE</span></dd>
                   <dt>Server Software</dt>
@@ -1005,23 +1009,23 @@
             Connection (Profile)
           </button>
           <button type="button" class="subtab-btn" data-settings-tab="daemon" id="tab-settings-daemon">
-            Server (Daemon)
+            Instance (Daemon)
           </button>
         </div>
 
         <div class="modal-tabs hidden" id="add-server-mode-bar">
           <button type="button" class="subtab-btn active" data-add-mode="instance">
-            New Instance (Same Server PC)
+            New Instance (Same Host)
           </button>
           <button type="button" class="subtab-btn" data-add-mode="external">
-            External Server PC
+            External Host
           </button>
         </div>
 
-        <!-- Add Server Mode 1: Create Isolated Instance on Same Server PC -->
+        <!-- Add Server Mode 1: Create Isolated Instance on Same Host -->
         <form id="new-instance-form" class="form-stack settings-pane hidden">
           <div class="form-group">
-            <label for="new-inst-target-host">Target Server PC</label>
+            <label for="new-inst-target-host">Target Host</label>
             <select id="new-inst-target-host" class="input"></select>
           </div>
           <div class="form-group">
@@ -1033,6 +1037,7 @@
               required
               placeholder="e.g. Survival Server"
             />
+            <small class="muted-text">Display name for this Minecraft server profile (not the host machine name).</small>
           </div>
           <p class="muted-text">
             Provisions a new isolated instance (<code>~/deneb_N</code>, next free port, new token, and user <code>systemd</code> service) with safe defaults.
@@ -1046,7 +1051,7 @@
                   type="text"
                   id="new-inst-ftp-user"
                   class="input input-sm"
-                  placeholder="Uses target Server PC FTP username"
+                  placeholder="Uses target host FTP username"
                 />
               </div>
               <div class="advanced-defaults-list">
@@ -1071,7 +1076,13 @@
         <form id="settings-form" class="form-stack settings-pane active">
           <div class="form-group">
             <label for="cfg-server-name">Server Name</label>
-            <input type="text" id="cfg-server-name" class="input" placeholder="e.g. Main Survival (deneb)" />
+            <input type="text" id="cfg-server-name" class="input" placeholder="e.g. Zurvival" />
+            <small class="muted-text">Display name for this Minecraft server profile (e.g. Zurvival — not the host PC name).</small>
+          </div>
+          <div class="form-group">
+            <label for="cfg-host-name">Host Name (optional alias)</label>
+            <input type="text" id="cfg-host-name" class="input" placeholder="Auto-detected from daemon (e.g. rigel)" />
+            <small class="muted-text">Machine label populated from <code>/api/health</code>; set a custom alias if desired.</small>
           </div>
           <div class="form-group">
             <label for="cfg-primary-url">Primary Endpoint (LAN / direct IP)</label>
@@ -1135,7 +1146,7 @@
           <div class="form-group">
             <label for="daemon-memory">JVM RAM Limit (<code>-Xmx</code>)</label>
             <input type="text" id="daemon-memory" class="input" required placeholder="auto, 6G, 8G, 8192M..." />
-            <small class="muted-text">Use <code>auto</code> to automatically allocate ~70% of the server's physical RAM (minimum <code>2048M</code>).</small>
+            <small class="muted-text">Use <code>auto</code> to automatically allocate ~70% of the host's physical RAM (minimum <code>2048M</code>).</small>
           </div>
           <div class="form-group">
             <label for="daemon-data-dir">Data Directory (<code>data_dir</code>)</label>

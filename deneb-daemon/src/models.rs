@@ -238,6 +238,12 @@ pub struct StatusResponse {
     pub eula_accepted: bool,
     pub ftp_available: bool,
     pub data_dir: String,
+    #[serde(default)]
+    pub host_name: Option<String>,
+    #[serde(default)]
+    pub daemon_port: u16,
+    #[serde(default)]
+    pub instance_id: String,
     pub auto_restart_enabled: bool,
     pub auto_restart_interval_minutes: u64,
     pub auto_restart_backup: bool,
@@ -340,6 +346,12 @@ pub enum WsEvent {
         eula_accepted: bool,
         ftp_available: bool,
         data_dir: String,
+        #[serde(default)]
+        host_name: Option<String>,
+        #[serde(default)]
+        daemon_port: u16,
+        #[serde(default)]
+        instance_id: String,
         auto_restart_enabled: bool,
         auto_restart_interval_minutes: u64,
         auto_restart_backup: bool,
@@ -360,6 +372,12 @@ pub enum WsEvent {
         eula_accepted: bool,
         ftp_available: bool,
         data_dir: String,
+        #[serde(default)]
+        host_name: Option<String>,
+        #[serde(default)]
+        daemon_port: u16,
+        #[serde(default)]
+        instance_id: String,
         auto_restart_enabled: bool,
         auto_restart_interval_minutes: u64,
         auto_restart_backup: bool,

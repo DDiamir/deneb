@@ -131,6 +131,7 @@ pub fn build_instance_config(
         server: ServerConfig {
             bind_host,
             port,
+            host_name: active_cfg.server.host_name.clone(),
             auth_token,
         },
         minecraft: MinecraftConfig {

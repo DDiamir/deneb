@@ -72,7 +72,9 @@ export function getProfileEndpointLabel(profile: ServerProfile): string {
   if (!normalized) return "Unconfigured";
   try {
     const parsed = new URL(normalized);
-    return parsed.port ? `${parsed.hostname}:${parsed.port}` : parsed.hostname;
+    const port = parsed.port || (parsed.protocol === "http:" ? "8765" : "");
+    const hostDisplay = profile.host_name?.trim() || parsed.hostname;
+    return port ? `${hostDisplay} · daemon :${port}` : hostDisplay;
   } catch {
     return normalized;
   }

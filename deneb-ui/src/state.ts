@@ -46,6 +46,9 @@ export interface AppState {
   eulaAccepted: boolean;
   ftpAvailable: boolean;
   dataDir: string;
+  hostName: string | null;
+  daemonPort: number | null;
+  instanceId: string | null;
   autoRestartEnabled: boolean;
   autoRestartIntervalMinutes: number;
   autoRestartBackup: boolean;
@@ -114,6 +117,9 @@ export const state: AppState = {
   eulaAccepted: true,
   ftpAvailable: true,
   dataDir: "",
+  hostName: null,
+  daemonPort: null,
+  instanceId: null,
   autoRestartEnabled: false,
   autoRestartIntervalMinutes: 360,
   autoRestartBackup: false,

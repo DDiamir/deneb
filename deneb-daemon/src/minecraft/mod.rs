@@ -15,8 +15,9 @@ pub use parser::CONSOLE_BUFFER_CAPACITY;
 use self::fabric_detect::accept_eula_in_dir;
 use crate::backups;
 use crate::config::{
-    expand_tilde, generate_auth_token, host_total_ram_mb, relative_to_home, validate_auto_restart,
-    validate_max_backups, validate_memory_setting, AppConfig,
+    derive_instance_id, expand_tilde, generate_auth_token, host_total_ram_mb, relative_to_home,
+    resolve_host_name, validate_auto_restart, validate_max_backups, validate_memory_setting,
+    AppConfig,
 };
 use crate::ftp;
 use crate::models::{
@@ -212,6 +213,9 @@ impl ServerManager {
             eula_accepted,
             ftp_available,
             data_dir: cfg.minecraft.data_dir.display().to_string(),
+            host_name: resolve_host_name(cfg.server.host_name.as_deref()),
+            daemon_port: cfg.server.port,
+            instance_id: derive_instance_id(&self.config_path, &cfg.minecraft.data_dir),
             auto_restart_enabled: cfg.minecraft.auto_restart_enabled,
             auto_restart_interval_minutes: cfg.minecraft.auto_restart_interval_minutes,
             auto_restart_backup: cfg.minecraft.auto_restart_backup,
@@ -249,6 +253,9 @@ impl ServerManager {
             eula_accepted,
             ftp_available,
             data_dir: cfg.minecraft.data_dir.display().to_string(),
+            host_name: resolve_host_name(cfg.server.host_name.as_deref()),
+            daemon_port: cfg.server.port,
+            instance_id: derive_instance_id(&self.config_path, &cfg.minecraft.data_dir),
             auto_restart_enabled: cfg.minecraft.auto_restart_enabled,
             auto_restart_interval_minutes: cfg.minecraft.auto_restart_interval_minutes,
             auto_restart_backup: cfg.minecraft.auto_restart_backup,
@@ -443,6 +450,9 @@ impl ServerManager {
             eula_accepted,
             ftp_available,
             data_dir: cfg.minecraft.data_dir.display().to_string(),
+            host_name: resolve_host_name(cfg.server.host_name.as_deref()),
+            daemon_port: cfg.server.port,
+            instance_id: derive_instance_id(&self.config_path, &cfg.minecraft.data_dir),
             auto_restart_enabled: cfg.minecraft.auto_restart_enabled,
             auto_restart_interval_minutes: cfg.minecraft.auto_restart_interval_minutes,
             auto_restart_backup: cfg.minecraft.auto_restart_backup,

@@ -87,9 +87,11 @@ export function generateProfileId(): string {
 }
 
 function normalizeProfile(profile: Partial<ServerProfile>): ServerProfile {
+  const hostName = profile.host_name?.trim();
   return {
     id: profile.id?.trim() || generateProfileId(),
     server_name: profile.server_name?.trim() || "Minecraft Server",
+    ...(hostName ? { host_name: hostName } : {}),
     primary_url: normalizeEndpointUrl(profile.primary_url || ""),
     secondary_url: normalizeEndpointUrl(profile.secondary_url || ""),
     auth_token: (profile.auth_token || "").trim(),
@@ -191,6 +193,15 @@ async function probeBrowserSingle(
         typeof data.server_jar_present === "boolean" ? data.server_jar_present : null,
       eula_accepted: typeof data.eula_accepted === "boolean" ? data.eula_accepted : null,
       ftp_available: typeof data.ftp_available === "boolean" ? data.ftp_available : null,
+      host_name:
+        typeof data.host_name === "string" && data.host_name.trim()
+          ? data.host_name.trim()
+          : null,
+      daemon_port: typeof data.daemon_port === "number" ? data.daemon_port : null,
+      instance_id:
+        typeof data.instance_id === "string" && data.instance_id.trim()
+          ? data.instance_id.trim()
+          : null,
       error: null,
     };
   } finally {
@@ -216,6 +227,9 @@ export async function detectBestEndpoint(
       server_jar_present: null,
       eula_accepted: null,
       ftp_available: null,
+      host_name: null,
+      daemon_port: null,
+      instance_id: null,
       error: "Configure the primary endpoint to connect to deneb-daemon.",
     };
   }
@@ -248,6 +262,9 @@ export async function detectBestEndpoint(
       server_jar_present: null,
       eula_accepted: null,
       ftp_available: null,
+      host_name: null,
+      daemon_port: null,
+      instance_id: null,
       error: secondary
         ? "Could not connect to the primary or secondary endpoint within 800ms."
         : "Could not connect to the primary endpoint within 800ms.",

@@ -104,7 +104,7 @@ Replace `<server-user>`, `192.168.1.20`, and `100.64.0.20` with your own Linux u
 
 You do **not** need to manually install Java (`Eclipse Temurin 8/16/17/21/25`), download Minecraft server JARs or installers, or install Rust on the Server PC by default:
 
-- Eclipse Temurin runtimes (`8`, `16`, `17`, `21`, `25`) are installed on demand without `sudo` directly from `deneb-ui` under **Settings → Server (Daemon) → Java Runtimes** (stored in `~/.local/share/deneb/java/temurin-<major>-jre`, prioritizing JRE with automatic JDK fallback when a JRE build is unavailable, and respecting any existing `/opt/temurin-*` installation). If you prefer preinstalling all runtimes during deployment, pass `--install-java` to `deploy/deploy.sh` or `deploy/setup-server.sh`.
+- Eclipse Temurin runtimes (`8`, `16`, `17`, `21`, `25`) are installed on demand without `sudo` directly from `deneb-ui` under **Settings → Instance (Daemon) → Java Runtimes** (stored in `~/.local/share/deneb/java/temurin-<major>-jre`, prioritizing JRE with automatic JDK fallback when a JRE build is unavailable, and respecting any existing `/opt/temurin-*` installation). If you prefer preinstalling all runtimes during deployment, pass `--install-java` to `deploy/deploy.sh` or `deploy/setup-server.sh`.
 - By default, `deneb-daemon` is compiled on the Client PC and transferred to the Server PC over SCP. *(You only need Rust/`cargo` on the Server PC if you explicitly pass `--remote-build`—useful when your Client PC and Server PC run different distributions with incompatible `glibc` versions.)*
 - Server engines (**Vanilla**, **Paper**, **Fabric**, **Forge**, and **NeoForge**) are downloaded, installed, and updated directly from the `deneb-ui` **Server Software** tab.
 
@@ -220,7 +220,7 @@ Run the remote deployment script from the repository root on your **Client PC**:
 
 #### What `deploy.sh` Provisions Automatically on the Server PC
 
-1. **Java Runtimes (On-Demand):** Skips bulk Java downloads by default so deployment stays fast and `sudo`-free; install only the **Eclipse Temurin** versions you need (`8`, `16`, `17`, `21`, `25`) from **Settings → Server (Daemon) → Java Runtimes** (JRE first with automatic JDK fallback when unavailable). Pass `--install-java` to preinstall all five runtimes into `~/.local/share/deneb/java/` during deployment; existing `/opt/temurin-*` installations are respected automatically.
+1. **Java Runtimes (On-Demand):** Skips bulk Java downloads by default so deployment stays fast and `sudo`-free; install only the **Eclipse Temurin** versions you need (`8`, `16`, `17`, `21`, `25`) from **Settings → Instance (Daemon) → Java Runtimes** (JRE first with automatic JDK fallback when unavailable). Pass `--install-java` to preinstall all five runtimes into `~/.local/share/deneb/java/` during deployment; existing `/opt/temurin-*` installations are respected automatically.
 2. **Daemon Binary:** Installs or atomically replaces `~/deneb-daemon/deneb-daemon` (mode `0755`) without stopping existing daemon instances.
 3. **Configuration File (`0600`):** Creates `~/.config/deneb-daemon/config.toml` if it does not exist, binds to `0.0.0.0:8765`, generates a random 48-hex-character `auth_token`, sets `data_dir = "$HOME/deneb/server"` and `backups_dir = "$HOME/deneb/backups"`, and calculates a default JVM RAM limit (`memory`) equal to ~70% of physical RAM (minimum `2048M`).
 4. **Directories:** Creates `~/deneb/server`, `~/deneb/server/mods`, and `~/deneb/backups`. For plugin-capable engines such as **Paper**, `~/deneb/server/plugins/` is also supported—both `mods/` and `plugins/` are listed in **Addons** (disable-only) and included in backups.
@@ -326,14 +326,14 @@ On your **Client PC**, install frontend dependencies, compile the native Tauri v
 
 1. **Launch `deneb-ui`** from your desktop application launcher (search for **Deneb**) or run `~/.local/bin/deneb-ui`.
 2. On first launch (when no server profiles are saved yet), Deneb opens the **Connection Setup (First Server)** window over an opaque space backdrop. Fill in:
-   - **Server Name:** A label for your server (e.g., `Main Survival`).
+   - **Server Name:** A display label for your Minecraft server profile (e.g., `Zurvival` — not the host machine name).
    - **Primary Endpoint (LAN / direct IP):** `http://192.168.1.20:8765` *(entering just `192.168.1.20` automatically normalizes to `http://192.168.1.20:8765`)*.
    - **Secondary Endpoint (VPN / Tailscale / Domain — optional):** `http://100.64.0.20:8765` (or leave empty if LAN-only).
    - **Authentication Token (`auth_token`):** Paste the token printed at the end of Step 2 (or found inside `~/.config/deneb-daemon/config.toml` on the Server PC).
    - **FTP Username (optional):** Leave empty to use the server's configured `ftp_user`, or specify `<server-user>`.
 3. Click **Test Connection** to verify reachability, latency, host RAM, and token authentication, then click **Save & Connect**.
 4. **Install Server Software:** Because the new `~/deneb/server` directory has no server software yet, Deneb displays an onboarding banner with a direct shortcut to **Server Software**. Open **Server Software**, pick a **Minecraft Version**, choose an available **Server Engine** (**Vanilla**, **Paper**, **Fabric** for `1.14+`, **Forge**, or **NeoForge** for `1.20.2+`), select any engine-specific build/loader option, and click **Install / Switch Software**. For **Forge** and **NeoForge**, Deneb runs the official `--installServer` installer automatically and streams live progress to **Console**. Uninstalling later cleanly removes engine files (JARs, `libraries/`, run scripts, manifest) without touching your worlds, addons, or configs.
-5. **Accept the Minecraft EULA & Start:** Click **Start** in the top power bar. On first startup, Deneb prompts you to accept the official Minecraft EULA (`POST /api/eula/accept` writes `eula=true` to `eula.txt`) and then starts the server automatically. Watch live startup output in **Console** and adjust server settings, JVM memory, or scheduled backups in **Config**, **Backup & Auto-Restart**, and **Settings → Server (Daemon)**.
+5. **Accept the Minecraft EULA & Start:** Click **Start** in the top power bar. On first startup, Deneb prompts you to accept the official Minecraft EULA (`POST /api/eula/accept` writes `eula=true` to `eula.txt`) and then starts the server automatically. Watch live startup output in **Console** and adjust server settings, JVM memory, or scheduled backups in **Config**, **Backup & Auto-Restart**, and **Settings → Instance (Daemon)**.
 
 ### Step 5: Adding More Servers or Extra Isolated Instances on the Same Server PC
 
@@ -341,13 +341,13 @@ Deneb makes running multiple Minecraft servers effortless without manually editi
 
 - **Option A — New Isolated Instance on an Already-Connected Server PC (Recommended):**
   1. Click **Add Server** in the `deneb-ui` top bar.
-  2. Keep the **New Instance (Same Server PC)** tab selected.
-  3. Choose the target Server PC under **Target Server PC**, enter a **Server Name** (e.g., `Modded SMP`), and click **Create Server Instance**.
+  2. Keep the **New Instance (Same Host)** tab selected.
+  3. Choose the target host under **Target Host**, enter a **Server Name** (e.g., `Modded SMP`), and click **Create Server Instance**.
   4. `deneb-daemon` (`POST /api/instances`) automatically allocates the next free index (`N >= 2`), creates `~/deneb_N/server`, `~/deneb_N/server/mods`, and `~/deneb_N/backups`, generates a new `auth_token`, writes `~/.config/deneb-daemon/config_N.toml` (`0600`) on port `8765 + N - 1` (e.g., `:8766`), creates and starts `deneb-daemon-N.service`, verifies `/api/health`, saves the new profile in `deneb-ui`, and switches to it automatically.
-- **Option B — External Server PC:**
-  - Click **Add Server** → **External Server PC** and enter the LAN/VPN endpoints and `auth_token` of another machine running `deneb-daemon`.
+- **Option B — External Host:**
+  - Click **Add Server** → **External Host** and enter the LAN/VPN endpoints and `auth_token` of another machine running `deneb-daemon`.
 - **Option C — CLI Multi-Instance Provisioning (`--new-instance`):**
-  - If you prefer terminal provisioning, run `./deploy/deploy.sh <server-user>@192.168.1.20 --new-instance` from your Client PC (or `./deploy/setup-server.sh --new-instance` on the Server PC) and add the printed URL/port and `auth_token` under **Add Server → External Server PC**.
+  - If you prefer terminal provisioning, run `./deploy/deploy.sh <server-user>@192.168.1.20 --new-instance` from your Client PC (or `./deploy/setup-server.sh --new-instance` on the Server PC) and add the printed URL/port and `auth_token` under **Add Server → External Host**.
 
 > **Multi-Instance Firewall & Port Reminder:** When running multiple Minecraft servers simultaneously on the same Server PC, open each extra daemon port in your firewall (`8766/tcp`, `8767/tcp`, etc.) and assign a unique `server-port` in each instance's **Config → `server.properties`** (for example `25566` for the second server) along with its corresponding firewall port.
 

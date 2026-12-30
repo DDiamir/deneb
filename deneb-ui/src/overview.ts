@@ -1,3 +1,4 @@
+import { extractEndpointHost, normalizeEndpointUrl } from "./api";
 import {
   renderAutoRestartBadge,
   renderAutoRestartTab,
@@ -154,9 +155,9 @@ export function renderMetrics(m: MetricsSnapshot): void {
 
   $("metric-uptime").textContent = formatUptime(m.mc_uptime_secs);
   $("metric-uptime-bar").style.width = m.mc_uptime_secs > 0 ? "100%" : "0%";
-  $("metric-host-uptime-sub").textContent = `Host uptime: ${formatUptime(m.host_uptime_secs)}`;
+  $("metric-host-uptime-sub").textContent = `Host Uptime: ${formatUptime(m.host_uptime_secs)}`;
 
-  // Instance Storage & Server Disk Usage
+  // Instance Storage & Host Disk Usage
   const hasInstanceDisk = typeof m.instance_disk_bytes === "number";
   const hasHostDisk = typeof m.host_disk_total_bytes === "number" && m.host_disk_total_bytes > 0;
   const instDiskEl = $("metric-instance-disk");
@@ -176,7 +177,7 @@ export function renderMetrics(m: MetricsSnapshot): void {
       instDiskShareEl.textContent = shareLabel;
       instDiskShareEl.className = "metric-pct-pill metric-pct-ok";
       instDiskBarEl.style.width = `${instBytes > 0 ? Math.max(1, Math.min(100, sharePct)).toFixed(1) : "0"}%`;
-      instDiskSubEl.textContent = `${shareLabel} of server capacity`;
+      instDiskSubEl.textContent = `${shareLabel} of host capacity`;
     } else {
       instDiskShareEl.textContent = "--%";
       instDiskShareEl.className = "metric-pct-pill";
@@ -249,7 +250,7 @@ export function resetMetricsDisplay(): void {
   $("metric-java-ram-sub").textContent = "Limit: --";
   $("metric-uptime").textContent = "--";
   $("metric-uptime-bar").style.width = "0%";
-  $("metric-host-uptime-sub").textContent = "Host uptime: --";
+  $("metric-host-uptime-sub").textContent = "Host Uptime: --";
   $("metric-players").textContent = "0";
   $("metric-players-bar").style.width = "0%";
   $("metric-players-sub").textContent = "Whitelist: 0 · Ops: 0";
@@ -338,6 +339,31 @@ export function renderStatusAndControls(): void {
   const gameAddr = getInstanceGameAddress();
   $("header-server-address").textContent = gameAddr;
   $("overview-server-address").textContent = gameAddr;
+  const hostName = profile?.host_name?.trim() || state.hostName || "";
+  const hostIp = state.connection?.host || extractEndpointHost(profile?.primary_url || "");
+  $("overview-host-text").textContent =
+    hostName && hostIp && hostName.toLowerCase() !== hostIp.toLowerCase()
+      ? `${hostName} (${hostIp})`
+      : hostName || hostIp || "--";
+  let daemonPort: number | null = state.daemonPort;
+  if (!daemonPort && profile?.primary_url) {
+    try {
+      const parsed = new URL(normalizeEndpointUrl(profile.primary_url));
+      const p = Number(parsed.port || (parsed.protocol === "http:" ? 8765 : 0));
+      daemonPort = p > 0 ? p : null;
+    } catch {
+      daemonPort = null;
+    }
+  }
+  const instLabel =
+    state.instanceId && daemonPort
+      ? `${state.instanceId} · daemon :${daemonPort}`
+      : state.instanceId
+        ? state.instanceId
+        : daemonPort
+          ? `daemon :${daemonPort}`
+          : "--";
+  $("overview-instance-text").textContent = instLabel;
   const overviewStatusEl = $("overview-status-text");
   overviewStatusEl.textContent = st === "MAINTENANCE_FTP" ? "MAINTENANCE FTP" : st;
   overviewStatusEl.className = `summary-status-value summary-status-${st.toLowerCase()}`;

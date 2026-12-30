@@ -28,6 +28,8 @@ pub struct ServerConfig {
     pub bind_host: String,
     #[serde(default = "default_port")]
     pub port: u16,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host_name: Option<String>,
     pub auth_token: String,
 }
 
@@ -290,6 +292,58 @@ pub fn default_jvm_args() -> Vec<String> {
     .collect()
 }
 
+/// Resolves the machine hostname, preferring an explicit non-empty config override
+/// and otherwise falling back to the OS hostname.
+pub fn resolve_host_name(configured: Option<&str>) -> Option<String> {
+    if let Some(raw) = configured {
+        let trimmed = raw.trim();
+        if !trimmed.is_empty() {
+            return Some(trimmed.to_string());
+        }
+    }
+    System::host_name().and_then(|raw| {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            None
+        } else {
+            Some(trimmed.to_string())
+        }
+    })
+}
+
+/// Derives a stable instance identifier (e.g. `deneb`, `deneb_2`) from the config
+/// file name or, as a fallback, from the instance `data_dir` path.
+pub fn derive_instance_id(config_path: &Path, data_dir: &Path) -> String {
+    if let Some(stem) = config_path.file_stem().and_then(|s| s.to_str()) {
+        if stem == "config" {
+            return "deneb".to_string();
+        }
+        if let Some(suffix) = stem.strip_prefix("config_") {
+            if !suffix.is_empty() {
+                return format!("deneb_{}", suffix);
+            }
+        }
+    }
+
+    if data_dir.file_name() == Some(std::ffi::OsStr::new("server")) {
+        if let Some(parent_name) = data_dir
+            .parent()
+            .and_then(|p| p.file_name())
+            .and_then(|s| s.to_str())
+        {
+            if !parent_name.is_empty() {
+                return parent_name.to_string();
+            }
+        }
+    } else if let Some(name) = data_dir.file_name().and_then(|s| s.to_str()) {
+        if !name.is_empty() {
+            return name.to_string();
+        }
+    }
+
+    "deneb".to_string()
+}
+
 /// Returns total physical host memory in MiB.
 pub fn host_total_ram_mb() -> u64 {
     let sys = System::new_with_specifics(
@@ -407,6 +461,7 @@ impl AppConfig {
             server: ServerConfig {
                 bind_host: default_bind_host(),
                 port: default_port(),
+                host_name: None,
                 auth_token: token,
             },
             minecraft: MinecraftConfig {
@@ -784,5 +839,54 @@ java8_path = "/custom/java8/bin/java"
         let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
         let _ = fs::remove_dir_all(&dir);
         assert_eq!(mode, 0o600);
+    }
+
+    #[test]
+    fn test_legacy_config_defaults_host_name_none() {
+        let legacy_toml = r#"
+[server]
+bind_host = "0.0.0.0"
+port = 8765
+auth_token = "test_token"
+
+[minecraft]
+data_dir = "~/deneb/server"
+backups_dir = "~/deneb/backups"
+"#;
+        let cfg: AppConfig = toml::from_str(legacy_toml).expect("legacy toml should parse");
+        assert_eq!(cfg.server.host_name, None);
+    }
+
+    #[test]
+    fn test_resolve_host_name_override() {
+        assert_eq!(
+            resolve_host_name(Some("  rigel  ")),
+            Some("rigel".to_string())
+        );
+    }
+
+    #[test]
+    fn test_derive_instance_id_variants() {
+        assert_eq!(
+            derive_instance_id(
+                Path::new("/home/user/.config/deneb-daemon/config.toml"),
+                Path::new("/home/user/deneb/server"),
+            ),
+            "deneb"
+        );
+        assert_eq!(
+            derive_instance_id(
+                Path::new("/home/user/.config/deneb-daemon/config_2.toml"),
+                Path::new("/home/user/deneb_2/server"),
+            ),
+            "deneb_2"
+        );
+        assert_eq!(
+            derive_instance_id(
+                Path::new("/etc/deneb/custom.toml"),
+                Path::new("/home/user/deneb_3/server"),
+            ),
+            "deneb_3"
+        );
     }
 }

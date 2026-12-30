@@ -1,4 +1,6 @@
-use crate::config::{host_total_ram_mb, relative_to_home, verify_token};
+use crate::config::{
+    derive_instance_id, host_total_ram_mb, relative_to_home, resolve_host_name, verify_token,
+};
 use crate::datapacks;
 use crate::fabric::{self, FabricUpdateRequest};
 use crate::instances;
@@ -163,6 +165,9 @@ async fn health_check(State(state): State<AppState>, headers: HeaderMap) -> impl
         "eula_accepted": eula_accepted,
         "ftp_available": ftp_available,
         "data_dir": cfg.minecraft.data_dir.display().to_string(),
+        "host_name": resolve_host_name(cfg.server.host_name.as_deref()),
+        "daemon_port": cfg.server.port,
+        "instance_id": derive_instance_id(&state.config_path, &cfg.minecraft.data_dir),
     }))
 }
 

@@ -1,5 +1,5 @@
 import "./styles.css";
-import { DaemonClient, detectBestEndpoint, loadSettings } from "./api";
+import { DaemonClient, detectBestEndpoint, loadSettings, saveSettings } from "./api";
 import {
   renderAutoRestartBadge,
   renderAutoRestartTab,
@@ -179,6 +179,9 @@ function resetServerRuntimeView(): void {
   state.eulaAccepted = true;
   state.ftpAvailable = true;
   state.dataDir = "";
+  state.hostName = null;
+  state.daemonPort = null;
+  state.instanceId = null;
   state.autoRestartEnabled = false;
   state.autoRestartIntervalMinutes = 360;
   state.autoRestartBackup = false;
@@ -304,6 +307,22 @@ async function connectToDaemon(options?: { isReconnect?: boolean }): Promise<voi
   state.linkDisconnectCause = null;
   state.linkLastError = null;
   state.reconnectAttempt = 0;
+  state.hostName = probe.host_name ?? null;
+  state.daemonPort = probe.daemon_port ?? null;
+  state.instanceId = probe.instance_id ?? null;
+  if (probe.host_name && !profile.host_name?.trim()) {
+    const updatedServers = state.appSettings.servers.map((s) =>
+      s.id === profile.id ? { ...s, host_name: probe.host_name! } : s,
+    );
+    state.appSettings = await saveSettings({
+      ...state.appSettings,
+      servers: updatedServers,
+    });
+    if (seq !== state.connectSeq || getActiveProfile()?.id !== profile.id) {
+      return;
+    }
+    renderServerSelector();
+  }
   state.client = new DaemonClient(probe.base_url, profile.auth_token);
   renderConnectionBadge(badgeMode, probe.latency_ms);
   renderStatusAndControls();
@@ -402,6 +421,11 @@ function handleWsEvent(ev: WsEvent): void {
       state.eulaAccepted = ev.eula_accepted;
       state.ftpAvailable = ev.ftp_available;
       state.dataDir = ev.data_dir;
+      if (ev.host_name !== undefined) state.hostName = ev.host_name;
+      if (typeof ev.daemon_port === "number" && ev.daemon_port > 0) {
+        state.daemonPort = ev.daemon_port;
+      }
+      if (ev.instance_id) state.instanceId = ev.instance_id;
       state.autoRestartEnabled = ev.auto_restart_enabled;
       state.autoRestartIntervalMinutes = ev.auto_restart_interval_minutes;
       state.autoRestartBackup = ev.auto_restart_backup;
@@ -443,6 +467,11 @@ function handleWsEvent(ev: WsEvent): void {
       state.eulaAccepted = ev.eula_accepted;
       state.ftpAvailable = ev.ftp_available;
       state.dataDir = ev.data_dir;
+      if (ev.host_name !== undefined) state.hostName = ev.host_name;
+      if (typeof ev.daemon_port === "number" && ev.daemon_port > 0) {
+        state.daemonPort = ev.daemon_port;
+      }
+      if (ev.instance_id) state.instanceId = ev.instance_id;
       state.autoRestartEnabled = ev.auto_restart_enabled;
       state.autoRestartIntervalMinutes = ev.auto_restart_interval_minutes;
       state.autoRestartBackup = ev.auto_restart_backup;
@@ -497,6 +526,11 @@ async function refreshAllAuxiliaryTabs(): Promise<void> {
     state.eulaAccepted = status.eula_accepted;
     state.ftpAvailable = status.ftp_available;
     state.dataDir = status.data_dir;
+    if (status.host_name !== undefined) state.hostName = status.host_name;
+    if (typeof status.daemon_port === "number" && status.daemon_port > 0) {
+      state.daemonPort = status.daemon_port;
+    }
+    if (status.instance_id) state.instanceId = status.instance_id;
     state.autoRestartEnabled = status.auto_restart_enabled;
     state.autoRestartIntervalMinutes = status.auto_restart_interval_minutes;
     state.autoRestartBackup = status.auto_restart_backup;
