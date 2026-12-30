@@ -1,10 +1,10 @@
 <p align="center">
-	<img src="icon.png" alt="Deneb" width="150" />
+	<img src="icon.png" alt="Deneb" width="160" />
 </p>
 
 # Deneb
 
-**Deneb** is a fast, lightweight, native Linux control panel for managing **Minecraft Java Edition (Fabric 1.14+)** servers remotely over your **local network (LAN)** or **private VPN**.
+**Deneb** is a fast, lightweight, native Linux control panel for managing **Minecraft Java Edition** servers remotely over your **local network (LAN)** or **private VPN**.
 
 ---
 
