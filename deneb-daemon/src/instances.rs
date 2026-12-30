@@ -1,5 +1,6 @@
 use crate::config::{
-    default_jvm_args, generate_auth_token, AppConfig, FtpConfig, MinecraftConfig, ServerConfig,
+    default_jvm_args, generate_auth_token, resolve_unique_instance_dir_name,
+    sanitize_instance_dir_name, AppConfig, FtpConfig, MinecraftConfig, ServerConfig,
     DEFAULT_AUTO_RESTART_MINUTES, DEFAULT_MAX_BACKUPS,
 };
 use crate::minecraft::ServerManager;
@@ -114,10 +115,10 @@ where
     }
 }
 
-/// Builds an isolated `AppConfig` for instance `instance_number`, inheriting Java & FTP settings.
+/// Builds an isolated `AppConfig` for `dir_name`, inheriting Java & FTP settings.
 pub fn build_instance_config(
     active_cfg: &AppConfig,
-    instance_number: u32,
+    dir_name: &str,
     port: u16,
     auth_token: String,
 ) -> AppConfig {
@@ -135,8 +136,8 @@ pub fn build_instance_config(
             auth_token,
         },
         minecraft: MinecraftConfig {
-            data_dir: PathBuf::from(format!("~/deneb_{}/server", instance_number)),
-            backups_dir: PathBuf::from(format!("~/deneb_{}/backups", instance_number)),
+            data_dir: PathBuf::from(format!("~/{}/server", dir_name)),
+            backups_dir: PathBuf::from(format!("~/{}/backups", dir_name)),
             java_8_bin: active_cfg.minecraft.java_8_bin.clone(),
             java_16_bin: active_cfg.minecraft.java_16_bin.clone(),
             java_17_bin: active_cfg.minecraft.java_17_bin.clone(),
@@ -191,7 +192,7 @@ fn quote_systemd_path(path: &Path) -> String {
 }
 
 /// Renders a user `systemd` unit file matching `deploy/deneb-daemon.service` for instance `N`.
-pub fn render_systemd_unit(exe_path: &Path, instance_number: u32) -> String {
+pub fn render_systemd_unit(exe_path: &Path, instance_number: u32, instance_label: &str) -> String {
     let working_dir = exe_path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -203,7 +204,7 @@ pub fn render_systemd_unit(exe_path: &Path, instance_number: u32) -> String {
 
     format!(
         "[Unit]\n\
-Description=Deneb Minecraft Fabric Remote Management Daemon (Instance deneb_{n})\n\
+Description=Deneb Minecraft Fabric Remote Management Daemon (Instance {label})\n\
 After=network-online.target\n\
 Wants=network-online.target\n\
 \n\
@@ -220,7 +221,7 @@ KillMode=mixed\n\
 \n\
 [Install]\n\
 WantedBy=default.target\n",
-        n = instance_number,
+        label = instance_label,
         wd = working_dir,
         cfg = cfg_spec,
         bin = exec_bin,
@@ -350,7 +351,10 @@ async fn rollback_instance_creation(
 }
 
 /// Creates, configures, starts via `systemd --user`, and verifies a new isolated `deneb-daemon` instance.
-pub async fn create_new_instance(manager: &ServerManager) -> Result<CreateInstanceResponse> {
+pub async fn create_new_instance(
+    manager: &ServerManager,
+    server_name: Option<&str>,
+) -> Result<CreateInstanceResponse> {
     let _guard = instance_create_lock().lock().await;
 
     let home = std::env::var("HOME")
@@ -374,11 +378,18 @@ pub async fn create_new_instance(manager: &ServerManager) -> Result<CreateInstan
         TcpListener::bind(("127.0.0.1", candidate_port)).is_ok()
     })?;
 
-    let data_dir_display = format!("~/deneb_{}/server", instance_number);
-    let backups_dir_display = format!("~/deneb_{}/backups", instance_number);
-    let data_dir_fs = home_dir.join(format!("deneb_{}", instance_number)).join("server");
+    let dir_name = if let Some(raw_name) = server_name {
+        let base = sanitize_instance_dir_name(raw_name);
+        resolve_unique_instance_dir_name(&base, |cand| !home_dir.join(cand).exists())
+    } else {
+        format!("deneb_{}", instance_number)
+    };
+
+    let data_dir_display = format!("~/{}/server", dir_name);
+    let backups_dir_display = format!("~/{}/backups", dir_name);
+    let data_dir_fs = home_dir.join(&dir_name).join("server");
     let mods_dir_fs = data_dir_fs.join("mods");
-    let backups_dir_fs = home_dir.join(format!("deneb_{}", instance_number)).join("backups");
+    let backups_dir_fs = home_dir.join(&dir_name).join("backups");
 
     fs::create_dir_all(&data_dir_fs).with_context(|| {
         format!(
@@ -401,7 +412,7 @@ pub async fn create_new_instance(manager: &ServerManager) -> Result<CreateInstan
 
     let active_cfg = manager.get_config().await;
     let auth_token = generate_auth_token();
-    let mut new_cfg = build_instance_config(&active_cfg, instance_number, port, auth_token.clone());
+    let mut new_cfg = build_instance_config(&active_cfg, &dir_name, port, auth_token.clone());
     new_cfg.expand_paths();
 
     let config_path = cfg_dir.join(format!("config_{}.toml", instance_number));
@@ -417,7 +428,7 @@ pub async fn create_new_instance(manager: &ServerManager) -> Result<CreateInstan
 
     let service_name = format!("deneb-daemon-{}.service", instance_number);
     let unit_path = unit_dir.join(&service_name);
-    let unit_content = render_systemd_unit(&exe_path, instance_number);
+    let unit_content = render_systemd_unit(&exe_path, instance_number, &dir_name);
     if let Err(e) = write_unit_atomically(&unit_path, &unit_content) {
         let _ = fs::remove_file(&config_path);
         return Err(e);
@@ -447,8 +458,8 @@ pub async fn create_new_instance(manager: &ServerManager) -> Result<CreateInstan
     }
 
     info!(
-        "Created and started new instance deneb_{} on port {} ({})",
-        instance_number, port, service_name
+        "Created and started new instance {} on port {} ({})",
+        dir_name, port, service_name
     );
 
     Ok(CreateInstanceResponse {
@@ -522,7 +533,7 @@ mod tests {
         active.minecraft.auto_restart_enabled = true;
         active.ftp.ftp_user = "mcadmin".to_string();
 
-        let new_cfg = build_instance_config(&active, 3, 8767, "new_secret_token".to_string());
+        let new_cfg = build_instance_config(&active, "deneb_3", 8767, "new_secret_token".to_string());
         assert_eq!(new_cfg.server.bind_host, "127.0.0.1");
         assert_eq!(new_cfg.server.port, 8767);
         assert_eq!(new_cfg.server.auth_token, "new_secret_token");
@@ -559,9 +570,29 @@ mod tests {
     }
 
     #[test]
+    fn test_build_instance_config_named_deneb_dir() {
+        let active = AppConfig::default_with_generated_token();
+        let new_cfg = build_instance_config(&active, "Zurvival-Deneb", 8766, "tok".to_string());
+        assert_eq!(
+            new_cfg.minecraft.data_dir,
+            PathBuf::from("~/Zurvival-Deneb/server")
+        );
+        assert_eq!(
+            new_cfg.minecraft.backups_dir,
+            PathBuf::from("~/Zurvival-Deneb/backups")
+        );
+    }
+
+    #[test]
     fn test_render_systemd_unit_format() {
-        let unit = render_systemd_unit(Path::new("/home/user/deneb-daemon/deneb-daemon"), 4);
-        assert!(unit.contains("Description=Deneb Minecraft Fabric Remote Management Daemon (Instance deneb_4)"));
+        let unit = render_systemd_unit(
+            Path::new("/home/user/deneb-daemon/deneb-daemon"),
+            4,
+            "Zurvival-Deneb",
+        );
+        assert!(unit.contains(
+            "Description=Deneb Minecraft Fabric Remote Management Daemon (Instance Zurvival-Deneb)"
+        ));
         assert!(unit.contains("WorkingDirectory=/home/user/deneb-daemon"));
         assert!(unit.contains("Environment=DENEB_CONFIG=%h/.config/deneb-daemon/config_4.toml"));
         assert!(unit.contains(

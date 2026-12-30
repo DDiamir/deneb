@@ -297,6 +297,12 @@ pub struct UpdateDaemonConfigRequest {
     pub max_backups: Option<usize>,
 }
 
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct CreateInstanceRequest {
+    #[serde(default)]
+    pub server_name: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CreateInstanceResponse {
     pub instance_number: u32,

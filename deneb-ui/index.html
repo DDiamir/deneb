@@ -1040,7 +1040,7 @@
             <small class="muted-text">Display name for this Minecraft server profile (not the host machine name).</small>
           </div>
           <p class="muted-text">
-            Provisions a new isolated instance (<code>~/deneb_N</code>, next free port, new token, and user <code>systemd</code> service) with safe defaults.
+            Provisions a new isolated instance (<code>~/&lt;Name&gt;-Deneb</code>, next free port, new token, and user <code>systemd</code> service) with safe defaults.
           </p>
           <details class="advanced-details">
             <summary>Advanced options &amp; automatic defaults</summary>
@@ -1055,7 +1055,7 @@
                 />
               </div>
               <div class="advanced-defaults-list">
-                <div>Directories: <code>~/deneb_N/server</code> &amp; <code>~/deneb_N/backups</code></div>
+                <div>Directories: <code>~/&lt;Name&gt;-Deneb/server</code> &amp; <code>~/&lt;Name&gt;-Deneb/backups</code></div>
                 <div>Port: next free port starting at <code>8766</code> (<code>8765 + N - 1</code>)</div>
                 <div>Memory / Retention: <code>auto</code> (~70% RAM) · <code>max_backups = 2</code></div>
                 <div>Service: <code>deneb-daemon-N.service</code> (user <code>systemd</code>)</div>

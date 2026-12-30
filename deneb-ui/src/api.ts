@@ -354,7 +354,14 @@ export class DaemonClient {
     });
   }
 
-  createInstance(): Promise<CreateInstanceResponse> {
+  createInstance(serverName?: string): Promise<CreateInstanceResponse> {
+    const trimmed = serverName?.trim();
+    if (trimmed) {
+      return this.request("/api/instances", {
+        method: "POST",
+        body: JSON.stringify({ server_name: trimmed }),
+      });
+    }
     return this.request("/api/instances", { method: "POST" });
   }
 

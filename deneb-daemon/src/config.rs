@@ -311,9 +311,78 @@ pub fn resolve_host_name(configured: Option<&str>) -> Option<String> {
     })
 }
 
-/// Derives a stable instance identifier (e.g. `deneb`, `deneb_2`) from the config
-/// file name or, as a fallback, from the instance `data_dir` path.
+/// Sanitizes a server display name into a filesystem/shell-safe `<Name>-Deneb`
+/// directory name while preserving original ASCII letter casing.
+pub fn sanitize_instance_dir_name(server_name: &str) -> String {
+    let mut sanitized = String::with_capacity(server_name.len() + 6);
+    for ch in server_name.trim().chars() {
+        if ch.is_ascii_alphanumeric() || ch == '_' {
+            sanitized.push(ch);
+        } else if !sanitized.ends_with('-') {
+            sanitized.push('-');
+        }
+    }
+
+    let mut prefix = sanitized.trim_matches('-');
+    if prefix.len() > 6 && prefix[prefix.len() - 6..].eq_ignore_ascii_case("-deneb") {
+        let stripped = prefix[..prefix.len() - 6].trim_end_matches('-');
+        if stripped.chars().any(|c| c.is_ascii_alphanumeric()) {
+            prefix = stripped;
+        }
+    }
+
+    if prefix.len() > 64 {
+        prefix = prefix[..64].trim_end_matches('-');
+    }
+
+    if !prefix.chars().any(|c| c.is_ascii_alphanumeric()) {
+        prefix = "deneb";
+    }
+
+    format!("{}-Deneb", prefix)
+}
+
+/// Resolves a collision-free instance directory name by appending `-2`, `-3`, ...
+/// when `base_name` is already in use.
+pub fn resolve_unique_instance_dir_name<F>(base_name: &str, is_free: F) -> String
+where
+    F: Fn(&str) -> bool,
+{
+    if is_free(base_name) {
+        return base_name.to_string();
+    }
+
+    let mut suffix: u32 = 2;
+    loop {
+        let candidate = format!("{}-{}", base_name, suffix);
+        if is_free(&candidate) {
+            return candidate;
+        }
+        suffix = suffix.saturating_add(1);
+    }
+}
+
+/// Derives a stable instance identifier (e.g. `deneb`, `deneb_2`, `Zurvival-Deneb`)
+/// from `data_dir` when it matches a Deneb naming convention, or otherwise from the
+/// config file name.
 pub fn derive_instance_id(config_path: &Path, data_dir: &Path) -> String {
+    let dir_label = if data_dir.file_name() == Some(std::ffi::OsStr::new("server")) {
+        data_dir
+            .parent()
+            .and_then(|p| p.file_name())
+            .and_then(|s| s.to_str())
+    } else {
+        data_dir.file_name().and_then(|s| s.to_str())
+    };
+
+    if let Some(label) = dir_label {
+        if !label.is_empty()
+            && (label.contains("-Deneb") || label == "deneb" || label.starts_with("deneb_"))
+        {
+            return label.to_string();
+        }
+    }
+
     if let Some(stem) = config_path.file_stem().and_then(|s| s.to_str()) {
         if stem == "config" {
             return "deneb".to_string();
@@ -325,19 +394,9 @@ pub fn derive_instance_id(config_path: &Path, data_dir: &Path) -> String {
         }
     }
 
-    if data_dir.file_name() == Some(std::ffi::OsStr::new("server")) {
-        if let Some(parent_name) = data_dir
-            .parent()
-            .and_then(|p| p.file_name())
-            .and_then(|s| s.to_str())
-        {
-            if !parent_name.is_empty() {
-                return parent_name.to_string();
-            }
-        }
-    } else if let Some(name) = data_dir.file_name().and_then(|s| s.to_str()) {
-        if !name.is_empty() {
-            return name.to_string();
+    if let Some(label) = dir_label {
+        if !label.is_empty() {
+            return label.to_string();
         }
     }
 
@@ -866,6 +925,43 @@ backups_dir = "~/deneb/backups"
     }
 
     #[test]
+    fn test_sanitize_instance_dir_name_preserves_casing_and_filters_unsafe() {
+        assert_eq!(sanitize_instance_dir_name("Zurvival"), "Zurvival-Deneb");
+        assert_eq!(
+            sanitize_instance_dir_name("My Modded SMP (1.21) / Season 2!"),
+            "My-Modded-SMP-1-21-Season-2-Deneb"
+        );
+        assert_eq!(sanitize_instance_dir_name("Zurvival-Deneb"), "Zurvival-Deneb");
+        assert_eq!(sanitize_instance_dir_name("Zurvival-deneb"), "Zurvival-Deneb");
+        assert_eq!(sanitize_instance_dir_name("Zurvival_SMP"), "Zurvival_SMP-Deneb");
+        assert_eq!(sanitize_instance_dir_name("Café World"), "Caf-World-Deneb");
+        assert_eq!(sanitize_instance_dir_name(""), "deneb-Deneb");
+        assert_eq!(sanitize_instance_dir_name("   "), "deneb-Deneb");
+        assert_eq!(sanitize_instance_dir_name("() / !!!"), "deneb-Deneb");
+        assert_eq!(sanitize_instance_dir_name("___"), "deneb-Deneb");
+
+        let long_name = format!("{}End", "A".repeat(80));
+        let sanitized_long = sanitize_instance_dir_name(&long_name);
+        assert_eq!(sanitized_long.len(), 64 + "-Deneb".len());
+        assert!(sanitized_long.ends_with("-Deneb"));
+        assert!(sanitized_long.starts_with("AAAA"));
+    }
+
+    #[test]
+    fn test_resolve_unique_instance_dir_name_collisions() {
+        assert_eq!(
+            resolve_unique_instance_dir_name("Zurvival-Deneb", |_| true),
+            "Zurvival-Deneb"
+        );
+        assert_eq!(
+            resolve_unique_instance_dir_name("Zurvival-Deneb", |cand| {
+                cand != "Zurvival-Deneb" && cand != "Zurvival-Deneb-2"
+            }),
+            "Zurvival-Deneb-3"
+        );
+    }
+
+    #[test]
     fn test_derive_instance_id_variants() {
         assert_eq!(
             derive_instance_id(
@@ -880,6 +976,27 @@ backups_dir = "~/deneb/backups"
                 Path::new("/home/user/deneb_2/server"),
             ),
             "deneb_2"
+        );
+        assert_eq!(
+            derive_instance_id(
+                Path::new("/home/user/.config/deneb-daemon/config.toml"),
+                Path::new("/home/user/Zurvival-Deneb/server"),
+            ),
+            "Zurvival-Deneb"
+        );
+        assert_eq!(
+            derive_instance_id(
+                Path::new("/home/user/.config/deneb-daemon/config_2.toml"),
+                Path::new("/home/user/Zurvival-Deneb/server"),
+            ),
+            "Zurvival-Deneb"
+        );
+        assert_eq!(
+            derive_instance_id(
+                Path::new("/home/user/.config/deneb-daemon/config_3.toml"),
+                Path::new("/home/user/Zurvival-Deneb-2/server"),
+            ),
+            "Zurvival-Deneb-2"
         );
         assert_eq!(
             derive_instance_id(

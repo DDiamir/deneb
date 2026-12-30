@@ -15,8 +15,8 @@ Deneb cleanly separates server execution from the graphical interface using a mi
 ![Deneb Architecture](docs/architecture.svg)
 
 - **Server PC (Linux with `systemd`):** Runs `deneb-daemon` as a user `systemd` service, managing Minecraft directly as a native child process (`stdin`/`stdout`/`stderr`) with clean shutdowns (`save-all` → `stop`), a 500-line in-memory console buffer, and zero `sudo` needed for daily operation.
-  - **Instance 1 (primary):** `~/deneb/server`, `~/deneb/backups`, port `8765`.
-  - **Additional instances:** `~/deneb_2/server`, `~/deneb_2/backups` (`:8766`), `~/deneb_3/server`, `~/deneb_3/backups` (`:8767`), and so on.
+  - **Instance 1 (primary):** `~/deneb/server`, `~/deneb/backups` by default, or `~/<ServerName>-Deneb/{server,backups}` when deployed with `--name <ServerName>` (port `8765`).
+  - **Additional instances:** `~/<ServerName>-Deneb/{server,backups}` when created from **Add Server** or with `--name <ServerName>` (or legacy `~/deneb_2/{server,backups}` on `:8766`, `~/deneb_3/{server,backups}` on `:8767`, etc. when omitted). Original letter casing is preserved while `Deneb` stays capitalized, unsafe characters collapse to `-`, and collisions append `-2`, `-3`, etc.
 - **Client PC (Linux Desktop):** Runs `deneb-ui` (**Tauri v2** + TypeScript/Vite) with a global sidebar (**Add Server** and **Settings**) and 8 per-instance tabs: `Overview`, `Console`, `Players`, `Addons`, `Config`, `Server Software`, `Backup & Auto-Restart`, and local `History`.
 
 ### Key Features
@@ -343,11 +343,18 @@ Deneb makes running multiple Minecraft servers effortless without manually editi
   1. Click **Add Server** in the `deneb-ui` top bar.
   2. Keep the **New Instance (Same Host)** tab selected.
   3. Choose the target host under **Target Host**, enter a **Server Name** (e.g., `Modded SMP`), and click **Create Server Instance**.
-  4. `deneb-daemon` (`POST /api/instances`) automatically allocates the next free index (`N >= 2`), creates `~/deneb_N/server`, `~/deneb_N/server/mods`, and `~/deneb_N/backups`, generates a new `auth_token`, writes `~/.config/deneb-daemon/config_N.toml` (`0600`) on port `8765 + N - 1` (e.g., `:8766`), creates and starts `deneb-daemon-N.service`, verifies `/api/health`, saves the new profile in `deneb-ui`, and switches to it automatically.
+  4. `deneb-daemon` (`POST /api/instances`) automatically allocates the next free index (`N >= 2`), sanitizes the name while preserving letter casing (e.g., `Zurvival` → `Zurvival-Deneb`, appending `-2`, `-3`, … on collision), creates `~/<ServerName>-Deneb/server`, `~/<ServerName>-Deneb/server/mods`, and `~/<ServerName>-Deneb/backups`, generates a new `auth_token`, writes `~/.config/deneb-daemon/config_N.toml` (`0600`) on port `8765 + N - 1` (e.g., `:8766`), creates and starts `deneb-daemon-N.service`, verifies `/api/health`, saves the new profile in `deneb-ui`, and switches to it automatically.
 - **Option B — External Host:**
   - Click **Add Server** → **External Host** and enter the LAN/VPN endpoints and `auth_token` of another machine running `deneb-daemon`.
-- **Option C — CLI Multi-Instance Provisioning (`--new-instance`):**
-  - If you prefer terminal provisioning, run `./deploy/deploy.sh <server-user>@192.168.1.20 --new-instance` from your Client PC (or `./deploy/setup-server.sh --new-instance` on the Server PC) and add the printed URL/port and `auth_token` under **Add Server → External Host**.
+- **Option C — CLI Multi-Instance Provisioning (`--new-instance` / `--name`):**
+  - If you prefer terminal provisioning, run `./deploy/deploy.sh <server-user>@192.168.1.20 --new-instance --name Zurvival` from your Client PC (or `./deploy/setup-server.sh --new-instance --name Zurvival` on the Server PC) and add the printed URL/port and `auth_token` under **Add Server → External Host**. You can also pass `--name <name>` on the initial deploy (omitting `--name` keeps the default `~/deneb` folder).
+
+> **Manual Migration of Existing Folders:** Deneb does not automatically move existing `~/deneb` or `~/deneb_N` folders on disk. To rename one manually:
+> 1. Stop the Minecraft server and daemon (`systemctl --user stop deneb-daemon.service`, or `deneb-daemon-N.service`).
+> 2. Move the folder: `mv ~/deneb ~/Zurvival-Deneb`
+> 3. Update `data_dir` and `backups_dir` in `~/.config/deneb-daemon/config.toml` (or `config_N.toml`) to `~/Zurvival-Deneb/server` and `~/Zurvival-Deneb/backups`.
+> 4. If single-instance `/etc/vsftpd.conf` had `local_root=/home/<server-user>/deneb/server`, update it to the new path (or `/home/<server-user>` for multi-instance).
+> 5. Start the service again (`systemctl --user start deneb-daemon.service`).
 
 > **Multi-Instance Firewall & Port Reminder:** When running multiple Minecraft servers simultaneously on the same Server PC, open each extra daemon port in your firewall (`8766/tcp`, `8767/tcp`, etc.) and assign a unique `server-port` in each instance's **Config → `server.properties`** (for example `25566` for the second server) along with its corresponding firewall port.
 

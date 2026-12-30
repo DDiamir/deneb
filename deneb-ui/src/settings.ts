@@ -690,7 +690,7 @@ export function wireSettingsEvents(): void {
         "warn",
         "Creating isolated directories, config, and systemd service on target host...",
       );
-      const created = await targetClient.createInstance();
+      const created = await targetClient.createInstance(serverName);
 
       const customFtpUser = $<HTMLInputElement>("new-inst-ftp-user").value.trim();
       const newProfile: ServerProfile = {

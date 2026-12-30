@@ -4,12 +4,13 @@ set -euo pipefail
 # Despliegue remoto de deneb-daemon en cualquier servidor Linux con systemd de usuario.
 #
 # Uso:
-#   ./deploy/deploy.sh <usuario@host> [--remote-build | --binary] [--new-instance] [--install-java]
-#   TARGET=<usuario@host> ./deploy/deploy.sh [--remote-build | --binary] [--new-instance] [--install-java]
+#   ./deploy/deploy.sh <usuario@host> [--name <nombre>] [--remote-build | --binary] [--new-instance] [--install-java]
+#   TARGET=<usuario@host> ./deploy/deploy.sh [--name <nombre>] [--remote-build | --binary] [--new-instance] [--install-java]
 #
 # Ejemplos:
 #   ./deploy/deploy.sh usuario@192.168.1.100
-#   ./deploy/deploy.sh usuario@192.168.1.100 --new-instance
+#   ./deploy/deploy.sh usuario@192.168.1.100 --name Zurvival
+#   ./deploy/deploy.sh usuario@192.168.1.100 --new-instance --name "Modded SMP"
 #   ./deploy/deploy.sh usuario@100.64.0.10 --remote-build
 #   TARGET=usuario@mc.example.com ./deploy/deploy.sh --binary --new-instance --install-java
 
@@ -20,14 +21,17 @@ DAEMON_DIR="${ROOT_DIR}/deneb-daemon"
 print_usage() {
   cat <<'EOF'
 Uso:
-  ./deploy/deploy.sh <usuario@host> [--remote-build | --binary] [--new-instance] [--install-java]
-  TARGET=<usuario@host> ./deploy/deploy.sh [--remote-build | --binary] [--new-instance] [--install-java]
+  ./deploy/deploy.sh <usuario@host> [--name <nombre>] [--remote-build | --binary] [--new-instance] [--install-java]
+  TARGET=<usuario@host> ./deploy/deploy.sh [--name <nombre>] [--remote-build | --binary] [--new-instance] [--install-java]
 
 Opciones:
+  --name <nombre> Nombre del servidor para la carpeta de instancia (~/<Nombre>-Deneb/{server,backups}),
+                  preservando mayúsculas/minúsculas y sanitizando caracteres inseguros.
+                  Si se omite, se usa ~/deneb (o ~/deneb_N con --new-instance).
   --remote-build  Transfiere el código fuente y compila nativamente en el servidor remoto.
   --binary        Compila localmente (--release) y transfiere el binario vía SCP.
-  --new-instance  Crea automáticamente la siguiente instancia aislada (deneb_2 :8766,
-                  deneb_3 :8767, etc.) sin modificar ni detener las instancias existentes.
+  --new-instance  Crea automáticamente la siguiente instancia aislada (en :8766, :8767, etc.)
+                  sin modificar ni detener las instancias existentes.
   --install-java  Preinstala sin sudo los runtimes Eclipse Temurin (8, 16, 17, 21, 25)
                   faltantes en ~/.local/share/deneb/java (por defecto se instalan bajo demanda desde deneb-ui).
   -h, --help      Muestra esta ayuda.
@@ -37,40 +41,86 @@ compila localmente y transfiere el binario release.
 EOF
 }
 
+sanitize_instance_dir_name() {
+  local raw="$1"
+  local cleaned prefix lower_tail stripped
+  cleaned="$(printf '%s' "${raw}" | LC_ALL=C sed -E 's/[^A-Za-z0-9_]+/-/g; s/^-+//; s/-+$//')"
+  prefix="${cleaned}"
+  if [[ ${#prefix} -gt 6 ]]; then
+    lower_tail="$(printf '%s' "${prefix: -6}" | tr '[:upper:]' '[:lower:]')"
+    if [[ "${lower_tail}" == "-deneb" ]]; then
+      stripped="$(printf '%s' "${prefix:0:${#prefix}-6}" | sed -E 's/-+$//')"
+      if [[ "${stripped}" =~ [A-Za-z0-9] ]]; then
+        prefix="${stripped}"
+      fi
+    fi
+  fi
+  if [[ ${#prefix} -gt 64 ]]; then
+    prefix="$(printf '%s' "${prefix:0:64}" | sed -E 's/-+$//')"
+  fi
+  if ! [[ "${prefix}" =~ [A-Za-z0-9] ]]; then
+    prefix="deneb"
+  fi
+  printf '%s-Deneb\n' "${prefix}"
+}
+
 REMOTE="${TARGET:-}"
 BASE_PORT="${DENEB_BASE_PORT:-8765}"
 MODE="auto"
 NEW_INSTANCE="false"
 INSTALL_JAVA="false"
+SERVER_NAME=""
 
-for arg in "$@"; do
-  case "$arg" in
-    --remote-build) MODE="remote" ;;
-    --binary) MODE="binary" ;;
-    --new-instance) NEW_INSTANCE="true" ;;
-    --install-java) INSTALL_JAVA="true" ;;
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --remote-build) MODE="remote"; shift ;;
+    --binary) MODE="binary"; shift ;;
+    --new-instance) NEW_INSTANCE="true"; shift ;;
+    --install-java) INSTALL_JAVA="true"; shift ;;
+    --name)
+      if [[ $# -lt 2 || -z "$2" ]]; then
+        echo "Error: --name requiere un valor no vacío." >&2
+        exit 1
+      fi
+      SERVER_NAME="$2"
+      shift 2
+      ;;
+    --name=*)
+      SERVER_NAME="${1#--name=}"
+      if [[ -z "${SERVER_NAME}" ]]; then
+        echo "Error: --name requiere un valor no vacío." >&2
+        exit 1
+      fi
+      shift
+      ;;
     -h|--help)
       print_usage
       exit 0
       ;;
     -*)
-      echo "Error: opción desconocida '$arg'" >&2
+      echo "Error: opción desconocida '$1'" >&2
       echo "" >&2
       print_usage >&2
       exit 1
       ;;
     *)
       if [[ -z "${REMOTE}" ]]; then
-        REMOTE="$arg"
+        REMOTE="$1"
       else
-        echo "Error: argumento inesperado '$arg'" >&2
+        echo "Error: argumento inesperado '$1'" >&2
         echo "" >&2
         print_usage >&2
         exit 1
       fi
+      shift
       ;;
   esac
 done
+
+SANITIZED_DIR_BASE=""
+if [[ -n "${SERVER_NAME}" ]]; then
+  SANITIZED_DIR_BASE="$(sanitize_instance_dir_name "${SERVER_NAME}")"
+fi
 
 if [[ -z "${REMOTE}" ]]; then
   echo "Error: debes especificar el destino SSH (<usuario@host>) como argumento o mediante TARGET." >&2
@@ -228,12 +278,35 @@ VERIFY_BIN
 fi
 
 echo "==> Provisionando instancia y servicio systemd en ${REMOTE}..."
-ssh "${REMOTE}" "bash -s -- '${NEW_INSTANCE}' '${REMOTE_HOST}' '${BASE_PORT}'" <<'REMOTE_SCRIPT'
+ssh "${REMOTE}" "bash -s -- '${NEW_INSTANCE}' '${REMOTE_HOST}' '${BASE_PORT}' '${SANITIZED_DIR_BASE}'" <<'REMOTE_SCRIPT'
 set -euo pipefail
 
 NEW_INSTANCE="$1"
 DISPLAY_HOST="$2"
 BASE_PORT="$3"
+SANITIZED_DIR_BASE="${4:-}"
+
+resolve_unique_dir_name() {
+  local base="$1"
+  local candidate="${base}"
+  local suffix=2
+  while [[ -e "${HOME}/${candidate}" ]]; do
+    candidate="${base}-${suffix}"
+    suffix=$((suffix + 1))
+  done
+  printf '%s\n' "${candidate}"
+}
+
+expand_tilde_value() {
+  local val="$1"
+  if [[ "${val}" == "~" ]]; then
+    printf '%s\n' "${HOME}"
+  elif [[ "${val}" == "~/"* ]]; then
+    printf '%s/%s\n' "${HOME}" "${val#~/}"
+  else
+    printf '%s\n' "${val}"
+  fi
+}
 
 port_in_use_in_configs() {
   local port="$1"
@@ -258,21 +331,41 @@ if [[ "${NEW_INSTANCE}" == "true" ]]; then
   while [[ -f "${CFG_DIR}/config_${N}.toml" ]] || port_in_use_in_configs "$((BASE_PORT + N - 1))"; do
     N=$((N + 1))
   done
-  INSTANCE_NAME="deneb_${N}"
   PORT=$((BASE_PORT + N - 1))
-  DATA_DIR="$HOME/deneb_${N}/server"
-  BACKUPS_DIR="$HOME/deneb_${N}/backups"
+  if [[ -n "${SANITIZED_DIR_BASE}" ]]; then
+    DIR_NAME="$(resolve_unique_dir_name "${SANITIZED_DIR_BASE}")"
+  else
+    DIR_NAME="deneb_${N}"
+  fi
+  INSTANCE_NAME="${DIR_NAME}"
+  DATA_DIR="$HOME/${DIR_NAME}/server"
+  BACKUPS_DIR="$HOME/${DIR_NAME}/backups"
   CONFIG_FILE="${CFG_DIR}/config_${N}.toml"
   SERVICE_NAME="deneb-daemon-${N}.service"
   SERVICE_DESC="Deneb Minecraft Fabric Remote Management Daemon (Instance ${INSTANCE_NAME})"
 else
-  INSTANCE_NAME="deneb"
   PORT="${BASE_PORT}"
-  DATA_DIR="$HOME/deneb/server"
-  BACKUPS_DIR="$HOME/deneb/backups"
   CONFIG_FILE="${CFG_DIR}/config.toml"
   SERVICE_NAME="deneb-daemon.service"
   SERVICE_DESC="Deneb Minecraft Fabric Remote Management Daemon"
+  if [[ -n "${SANITIZED_DIR_BASE}" ]]; then
+    if [[ ! -f "${CONFIG_FILE}" ]]; then
+      DIR_NAME="$(resolve_unique_dir_name "${SANITIZED_DIR_BASE}")"
+      INSTANCE_NAME="${DIR_NAME}"
+      DATA_DIR="$HOME/${DIR_NAME}/server"
+      BACKUPS_DIR="$HOME/${DIR_NAME}/backups"
+    else
+      EXISTING_DATA_DIR="$(awk -F= '/^[[:space:]]*data_dir[[:space:]]*=/ {sub(/^[[:space:]]*"/, "", $2); sub(/"[[:space:]]*$/, "", $2); print $2; exit}' "${CONFIG_FILE}" || true)"
+      EXISTING_BACKUPS_DIR="$(awk -F= '/^[[:space:]]*backups_dir[[:space:]]*=/ {sub(/^[[:space:]]*"/, "", $2); sub(/"[[:space:]]*$/, "", $2); print $2; exit}' "${CONFIG_FILE}" || true)"
+      DATA_DIR="$(expand_tilde_value "${EXISTING_DATA_DIR:-$HOME/${SANITIZED_DIR_BASE}/server}")"
+      BACKUPS_DIR="$(expand_tilde_value "${EXISTING_BACKUPS_DIR:-$HOME/${SANITIZED_DIR_BASE}/backups}")"
+      INSTANCE_NAME="${SANITIZED_DIR_BASE}"
+    fi
+  else
+    INSTANCE_NAME="deneb"
+    DATA_DIR="$HOME/deneb/server"
+    BACKUPS_DIR="$HOME/deneb/backups"
+  fi
 fi
 
 mkdir -p "${DATA_DIR}" "${DATA_DIR}/mods" "${BACKUPS_DIR}"

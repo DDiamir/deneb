@@ -5,6 +5,7 @@ set -euo pipefail
 #
 # Uso:
 #   ./deploy/setup-server.sh                 # Instala o actualiza la instancia principal (deneb, puerto 8765)
+#   ./deploy/setup-server.sh --name Zurvival # Instala en ~/Zurvival-Deneb/{server,backups} (puerto 8765)
 #   ./deploy/setup-server.sh --new-instance  # Crea automáticamente la siguiente instancia aislada (deneb_2 :8766, deneb_3 :8767...)
 #   ./deploy/setup-server.sh --install-java  # Preinstala runtimes Eclipse Temurin (8, 16, 17, 21, 25) sin sudo
 
@@ -14,32 +15,52 @@ DAEMON_DIR="${ROOT_DIR}/deneb-daemon"
 
 NEW_INSTANCE=false
 INSTALL_JAVA=false
+SERVER_NAME=""
 BASE_PORT="${DENEB_BASE_PORT:-8765}"
 
 print_usage() {
   cat <<'EOF'
 Uso:
-  ./deploy/setup-server.sh [--new-instance] [--install-java]
+  ./deploy/setup-server.sh [--name <nombre>] [--new-instance] [--install-java]
 
 Opciones:
+  --name <nombre> Nombre del servidor para la carpeta de instancia (~/<Nombre>-Deneb/{server,backups}),
+                  preservando mayúsculas/minúsculas y sanitizando caracteres inseguros.
+                  Si se omite, se usa ~/deneb (o ~/deneb_N con --new-instance).
   --new-instance  Escanea instancias existentes y crea automáticamente la siguiente instancia
-                  aislada (deneb_2 en :8766, deneb_3 en :8767, etc.) sin tocar las previas.
+                  aislada (en :8766, :8767, etc.) sin tocar las previas.
   --install-java  Preinstala sin sudo los runtimes Eclipse Temurin (8, 16, 17, 21, 25)
                   faltantes en ~/.local/share/deneb/java (por defecto se instalan bajo demanda desde deneb-ui).
   -h, --help      Muestra esta ayuda.
 EOF
 }
 
-for arg in "$@"; do
-  case "$arg" in
-    --new-instance) NEW_INSTANCE=true ;;
-    --install-java) INSTALL_JAVA=true ;;
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --new-instance) NEW_INSTANCE=true; shift ;;
+    --install-java) INSTALL_JAVA=true; shift ;;
+    --name)
+      if [[ $# -lt 2 || -z "$2" ]]; then
+        echo "Error: --name requiere un valor no vacío." >&2
+        exit 1
+      fi
+      SERVER_NAME="$2"
+      shift 2
+      ;;
+    --name=*)
+      SERVER_NAME="${1#--name=}"
+      if [[ -z "${SERVER_NAME}" ]]; then
+        echo "Error: --name requiere un valor no vacío." >&2
+        exit 1
+      fi
+      shift
+      ;;
     -h|--help)
       print_usage
       exit 0
       ;;
     *)
-      echo "Error: opción desconocida '$arg'" >&2
+      echo "Error: opción desconocida '$1'" >&2
       echo "" >&2
       print_usage >&2
       exit 1
@@ -59,6 +80,51 @@ port_in_use_in_configs() {
   local port="$1"
   local cfg_dir="$HOME/.config/deneb-daemon"
   grep -Eq "^[[:space:]]*port[[:space:]]*=[[:space:]]*${port}([[:space:]]|$)" "${cfg_dir}"/config*.toml 2>/dev/null
+}
+
+sanitize_instance_dir_name() {
+  local raw="$1"
+  local cleaned prefix lower_tail stripped
+  cleaned="$(printf '%s' "${raw}" | LC_ALL=C sed -E 's/[^A-Za-z0-9_]+/-/g; s/^-+//; s/-+$//')"
+  prefix="${cleaned}"
+  if [[ ${#prefix} -gt 6 ]]; then
+    lower_tail="$(printf '%s' "${prefix: -6}" | tr '[:upper:]' '[:lower:]')"
+    if [[ "${lower_tail}" == "-deneb" ]]; then
+      stripped="$(printf '%s' "${prefix:0:${#prefix}-6}" | sed -E 's/-+$//')"
+      if [[ "${stripped}" =~ [A-Za-z0-9] ]]; then
+        prefix="${stripped}"
+      fi
+    fi
+  fi
+  if [[ ${#prefix} -gt 64 ]]; then
+    prefix="$(printf '%s' "${prefix:0:64}" | sed -E 's/-+$//')"
+  fi
+  if ! [[ "${prefix}" =~ [A-Za-z0-9] ]]; then
+    prefix="deneb"
+  fi
+  printf '%s-Deneb\n' "${prefix}"
+}
+
+resolve_unique_dir_name() {
+  local base="$1"
+  local candidate="${base}"
+  local suffix=2
+  while [[ -e "${HOME}/${candidate}" ]]; do
+    candidate="${base}-${suffix}"
+    suffix=$((suffix + 1))
+  done
+  printf '%s\n' "${candidate}"
+}
+
+expand_tilde_value() {
+  local val="$1"
+  if [[ "${val}" == "~" ]]; then
+    printf '%s\n' "${HOME}"
+  elif [[ "${val}" == "~/"* ]]; then
+    printf '%s/%s\n' "${HOME}" "${val#~/}"
+  else
+    printf '%s\n' "${val}"
+  fi
 }
 
 generate_token() {
@@ -273,21 +339,42 @@ if [[ "${NEW_INSTANCE}" == "true" ]]; then
   while [[ -f "${CFG_DIR}/config_${N}.toml" ]] || port_in_use_in_configs "$((BASE_PORT + N - 1))"; do
     N=$((N + 1))
   done
-  INSTANCE_NAME="deneb_${N}"
   PORT=$((BASE_PORT + N - 1))
-  DATA_DIR="$HOME/deneb_${N}/server"
-  BACKUPS_DIR="$HOME/deneb_${N}/backups"
+  if [[ -n "${SERVER_NAME}" ]]; then
+    DIR_NAME="$(resolve_unique_dir_name "$(sanitize_instance_dir_name "${SERVER_NAME}")")"
+  else
+    DIR_NAME="deneb_${N}"
+  fi
+  INSTANCE_NAME="${DIR_NAME}"
+  DATA_DIR="$HOME/${DIR_NAME}/server"
+  BACKUPS_DIR="$HOME/${DIR_NAME}/backups"
   CONFIG_FILE="${CFG_DIR}/config_${N}.toml"
   SERVICE_NAME="deneb-daemon-${N}.service"
   SERVICE_DESC="Deneb Minecraft Fabric Remote Management Daemon (Instance ${INSTANCE_NAME})"
 else
-  INSTANCE_NAME="deneb"
   PORT="${BASE_PORT}"
-  DATA_DIR="$HOME/deneb/server"
-  BACKUPS_DIR="$HOME/deneb/backups"
   CONFIG_FILE="${CFG_DIR}/config.toml"
   SERVICE_NAME="deneb-daemon.service"
   SERVICE_DESC="Deneb Minecraft Fabric Remote Management Daemon"
+  if [[ -n "${SERVER_NAME}" ]]; then
+    BASE_DIR_NAME="$(sanitize_instance_dir_name "${SERVER_NAME}")"
+    if [[ ! -f "${CONFIG_FILE}" ]]; then
+      DIR_NAME="$(resolve_unique_dir_name "${BASE_DIR_NAME}")"
+      INSTANCE_NAME="${DIR_NAME}"
+      DATA_DIR="$HOME/${DIR_NAME}/server"
+      BACKUPS_DIR="$HOME/${DIR_NAME}/backups"
+    else
+      EXISTING_DATA_DIR="$(awk -F= '/^[[:space:]]*data_dir[[:space:]]*=/ {sub(/^[[:space:]]*"/, "", $2); sub(/"[[:space:]]*$/, "", $2); print $2; exit}' "${CONFIG_FILE}" || true)"
+      EXISTING_BACKUPS_DIR="$(awk -F= '/^[[:space:]]*backups_dir[[:space:]]*=/ {sub(/^[[:space:]]*"/, "", $2); sub(/"[[:space:]]*$/, "", $2); print $2; exit}' "${CONFIG_FILE}" || true)"
+      DATA_DIR="$(expand_tilde_value "${EXISTING_DATA_DIR:-$HOME/${BASE_DIR_NAME}/server}")"
+      BACKUPS_DIR="$(expand_tilde_value "${EXISTING_BACKUPS_DIR:-$HOME/${BASE_DIR_NAME}/backups}")"
+      INSTANCE_NAME="${BASE_DIR_NAME}"
+    fi
+  else
+    INSTANCE_NAME="deneb"
+    DATA_DIR="$HOME/deneb/server"
+    BACKUPS_DIR="$HOME/deneb/backups"
+  fi
 fi
 
 echo "==> Preparando instancia '${INSTANCE_NAME}' (puerto ${PORT})..."

@@ -6,7 +6,9 @@ use crate::fabric::{self, FabricUpdateRequest};
 use crate::instances;
 use crate::java_runtimes;
 use crate::minecraft::{detect_fabric_jar, is_eula_accepted, ServerManager};
-use crate::models::{ServerStatus, SoftwareInstallRequest, UpdateDaemonConfigRequest, WsEvent};
+use crate::models::{
+    CreateInstanceRequest, ServerStatus, SoftwareInstallRequest, UpdateDaemonConfigRequest, WsEvent,
+};
 use crate::mods;
 use crate::players;
 use crate::plugins;
@@ -235,8 +237,16 @@ async fn delete_java_runtime(
     }
 }
 
-async fn create_instance(State(state): State<AppState>) -> Response {
-    match instances::create_new_instance(&state).await {
+async fn create_instance(State(state): State<AppState>, body: axum::body::Bytes) -> Response {
+    let req: CreateInstanceRequest = if body.is_empty() {
+        CreateInstanceRequest::default()
+    } else {
+        match serde_json::from_slice(&body) {
+            Ok(parsed) => parsed,
+            Err(e) => return api_error(StatusCode::BAD_REQUEST, format!("Invalid JSON body: {}", e)),
+        }
+    };
+    match instances::create_new_instance(&state, req.server_name.as_deref()).await {
         Ok(resp) => (StatusCode::CREATED, Json(resp)).into_response(),
         Err(e) => api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
     }
