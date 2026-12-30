@@ -4,7 +4,9 @@ mod lifecycle;
 mod parser;
 
 pub use auto_restart::spawn_auto_restart_task;
-pub use fabric_detect::{detect_fabric_jar, is_eula_accepted, select_java_for_mc};
+pub use fabric_detect::{
+    detect_fabric_jar, is_eula_accepted, java_major_from_label, select_java_for_mc,
+};
 pub use parser::CONSOLE_BUFFER_CAPACITY;
 
 use self::fabric_detect::accept_eula_in_dir;
@@ -36,6 +38,7 @@ pub struct RuntimeState {
     pub next_line_id: u64,
     pub stdin: Option<ChildStdin>,
     pub pid: Option<u32>,
+    pub active_java_major: Option<u8>,
     pub started_at: Option<DateTime<Utc>>,
     pub next_auto_restart_at: Option<u64>,
     pub restore_locked: bool,
@@ -53,6 +56,7 @@ impl Default for RuntimeState {
             next_line_id: 1,
             stdin: None,
             pid: None,
+            active_java_major: None,
             started_at: None,
             next_auto_restart_at: None,
             restore_locked: false,
@@ -73,6 +77,7 @@ pub struct ServerManager {
     pub runtime: RwLock<RuntimeState>,
     pub ftp_available: RwLock<bool>,
     pub lifecycle_lock: Mutex<()>,
+    pub java_install_lock: Mutex<()>,
     pub auto_restart_notify: Notify,
     pub ws_tx: broadcast::Sender<WsEvent>,
     pub ws_tickets: Mutex<HashMap<String, Instant>>,
@@ -98,6 +103,7 @@ impl ServerManager {
             runtime: RwLock::new(rt),
             ftp_available: RwLock::new(ftp_avail),
             lifecycle_lock: Mutex::new(()),
+            java_install_lock: Mutex::new(()),
             auto_restart_notify: Notify::new(),
             ws_tx,
             ws_tickets: Mutex::new(HashMap::new()),
@@ -261,8 +267,10 @@ impl ServerManager {
             data_dir: cfg.minecraft.data_dir.display().to_string(),
             backups_dir: cfg.minecraft.backups_dir.display().to_string(),
             java_8_bin: cfg.minecraft.java_8_bin.display().to_string(),
+            java_16_bin: cfg.minecraft.java_16_bin.display().to_string(),
             java_17_bin: cfg.minecraft.java_17_bin.display().to_string(),
             java_21_bin: cfg.minecraft.java_21_bin.display().to_string(),
+            java_25_bin: cfg.minecraft.java_25_bin.display().to_string(),
             ftp_user: cfg.ftp.ftp_user.clone(),
             auto_restart_enabled: cfg.minecraft.auto_restart_enabled,
             auto_restart_interval_minutes: cfg.minecraft.auto_restart_interval_minutes,
@@ -280,8 +288,10 @@ impl ServerManager {
         let data_dir_raw = req.data_dir.trim();
         let backups_dir_raw = req.backups_dir.trim();
         let java_8_raw = req.java_8_bin.as_deref().map(str::trim);
+        let java_16_raw = req.java_16_bin.as_deref().map(str::trim);
         let java_17_raw = req.java_17_bin.trim();
         let java_21_raw = req.java_21_bin.trim();
+        let java_25_raw = req.java_25_bin.as_deref().map(str::trim);
         let ftp_user_raw = req.ftp_user.trim();
 
         if data_dir_raw.is_empty() || backups_dir_raw.is_empty() {
@@ -293,6 +303,16 @@ impl ServerManager {
         if let Some(j8) = java_8_raw {
             if j8.is_empty() {
                 bail!("java_8_bin path cannot be empty.");
+            }
+        }
+        if let Some(j16) = java_16_raw {
+            if j16.is_empty() {
+                bail!("java_16_bin path cannot be empty.");
+            }
+        }
+        if let Some(j25) = java_25_raw {
+            if j25.is_empty() {
+                bail!("java_25_bin path cannot be empty.");
             }
         }
 
@@ -315,8 +335,14 @@ impl ServerManager {
         if let Some(j8) = java_8_raw {
             updated.minecraft.java_8_bin = expand_tilde(Path::new(j8));
         }
+        if let Some(j16) = java_16_raw {
+            updated.minecraft.java_16_bin = expand_tilde(Path::new(j16));
+        }
         updated.minecraft.java_17_bin = expand_tilde(Path::new(java_17_raw));
         updated.minecraft.java_21_bin = expand_tilde(Path::new(java_21_raw));
+        if let Some(j25) = java_25_raw {
+            updated.minecraft.java_25_bin = expand_tilde(Path::new(j25));
+        }
         updated.minecraft.auto_restart_enabled = new_auto_enabled;
         updated.minecraft.auto_restart_interval_minutes = validated_auto_interval;
         if let Some(auto_backup) = req.auto_restart_backup {

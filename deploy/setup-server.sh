@@ -6,22 +6,26 @@ set -euo pipefail
 # Uso:
 #   ./deploy/setup-server.sh                 # Instala o actualiza la instancia principal (deneb, puerto 8765)
 #   ./deploy/setup-server.sh --new-instance  # Crea automáticamente la siguiente instancia aislada (deneb_2 :8766, deneb_3 :8767...)
+#   ./deploy/setup-server.sh --install-java  # Preinstala runtimes Eclipse Temurin (8, 16, 17, 21, 25) sin sudo
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 DAEMON_DIR="${ROOT_DIR}/deneb-daemon"
 
 NEW_INSTANCE=false
+INSTALL_JAVA=false
 BASE_PORT="${DENEB_BASE_PORT:-8765}"
 
 print_usage() {
   cat <<'EOF'
 Uso:
-  ./deploy/setup-server.sh [--new-instance]
+  ./deploy/setup-server.sh [--new-instance] [--install-java]
 
 Opciones:
   --new-instance  Escanea instancias existentes y crea automáticamente la siguiente instancia
                   aislada (deneb_2 en :8766, deneb_3 en :8767, etc.) sin tocar las previas.
+  --install-java  Preinstala sin sudo los runtimes Eclipse Temurin (8, 16, 17, 21, 25)
+                  faltantes en ~/.local/share/deneb/java (por defecto se instalan bajo demanda desde deneb-ui).
   -h, --help      Muestra esta ayuda.
 EOF
 }
@@ -29,6 +33,7 @@ EOF
 for arg in "$@"; do
   case "$arg" in
     --new-instance) NEW_INSTANCE=true ;;
+    --install-java) INSTALL_JAVA=true ;;
     -h|--help)
       print_usage
       exit 0
@@ -65,18 +70,7 @@ generate_token() {
 }
 
 ensure_temurin_jres() {
-  local arch ver target_dir url missing=()
-  for ver in 8 17 21; do
-    if [[ ! -x "/opt/temurin-${ver}-jre/bin/java" ]]; then
-      missing+=("${ver}")
-    fi
-  done
-
-  if (( ${#missing[@]} == 0 )); then
-    echo "==> Eclipse Temurin JRE 8, 17 y 21 ya están instalados en /opt/; omitiendo descarga."
-    return 0
-  fi
-
+  local arch ver base_dir opt_bin target_dir tmp_dir url kind installed
   case "$(uname -m)" in
     x86_64|amd64) arch="x64" ;;
     aarch64|arm64) arch="aarch64" ;;
@@ -86,15 +80,48 @@ ensure_temurin_jres() {
       ;;
   esac
 
-  echo "==> Instalando Eclipse Temurin JRE faltantes (${missing[*]}) en /opt/..."
-  for ver in "${missing[@]}"; do
-    target_dir="/opt/temurin-${ver}-jre"
-    url="https://api.adoptium.net/v3/binary/latest/${ver}/ga/linux/${arch}/jre/hotspot/normal/eclipse"
-    echo "    Descargando Eclipse Temurin ${ver} JRE (${arch}) en ${target_dir}..."
-    sudo mkdir -p "${target_dir}"
-    curl -fSL "${url}" | sudo tar -xz --strip-components=1 -C "${target_dir}"
-    sudo chmod -R a+rX "${target_dir}"
+  base_dir="$HOME/.local/share/deneb/java"
+  mkdir -p "${base_dir}"
+  echo "==> Preinstalando runtimes Eclipse Temurin (8, 16, 17, 21, 25) faltantes sin sudo en ${base_dir}..."
+  for ver in 8 16 17 21 25; do
+    opt_bin="/opt/temurin-${ver}-jre/bin/java"
+    target_dir="${base_dir}/temurin-${ver}-jre"
+    if [[ -x "${opt_bin}" ]]; then
+      echo "    Temurin ${ver} detectado en ${opt_bin}; omitiendo descarga."
+      continue
+    fi
+    if [[ -x "${target_dir}/bin/java" ]]; then
+      echo "    Temurin ${ver} ya instalado en ${target_dir}; omitiendo descarga."
+      continue
+    fi
+    installed=false
+    for kind in jre jdk; do
+      url="https://api.adoptium.net/v3/binary/latest/${ver}/ga/linux/${arch}/${kind}/hotspot/normal/eclipse"
+      tmp_dir="${base_dir}/.staging-temurin-${ver}-$$"
+      rm -rf "${tmp_dir}" && mkdir -p "${tmp_dir}"
+      echo "    Descargando Eclipse Temurin ${ver} ${kind^^} (${arch}) en ${target_dir}..."
+      if curl -fsSL "${url}" | tar -xz --strip-components=1 -C "${tmp_dir}" && [[ -x "${tmp_dir}/bin/java" ]]; then
+        rm -rf "${target_dir}"
+        mv "${tmp_dir}" "${target_dir}"
+        installed=true
+        break
+      else
+        rm -rf "${tmp_dir}"
+      fi
+    done
+    if [[ "${installed}" != "true" ]]; then
+      echo "Advertencia: no se pudo instalar Eclipse Temurin ${ver} (${arch})." >&2
+    fi
   done
+}
+
+resolve_java_path() {
+  local ver="$1"
+  if [[ -x "/opt/temurin-${ver}-jre/bin/java" ]]; then
+    echo "/opt/temurin-${ver}-jre/bin/java"
+  else
+    echo "$HOME/.local/share/deneb/java/temurin-${ver}-jre/bin/java"
+  fi
 }
 
 set_vsftpd_option() {
@@ -195,7 +222,11 @@ configure_vsftpd_and_sudoers() {
   fi
 }
 
-ensure_temurin_jres
+if [[ "${INSTALL_JAVA}" == "true" ]]; then
+  ensure_temurin_jres
+else
+  echo "==> Omitiendo descarga masiva de runtimes Java (instalación bajo demanda desde Settings -> Server (Daemon) en deneb-ui; usa --install-java para preinstalar)."
+fi
 
 echo "==> Compilando deneb-daemon (--release)..."
 cargo build --release --manifest-path "${DAEMON_DIR}/Cargo.toml"
@@ -269,6 +300,11 @@ CONFIG_CREATED=false
 if [[ ! -f "${CONFIG_FILE}" ]]; then
   GENERATED_TOKEN="$(generate_token)"
   FTP_USER="${USER:-minecraft}"
+  JAVA_8_BIN="$(resolve_java_path 8)"
+  JAVA_16_BIN="$(resolve_java_path 16)"
+  JAVA_17_BIN="$(resolve_java_path 17)"
+  JAVA_21_BIN="$(resolve_java_path 21)"
+  JAVA_25_BIN="$(resolve_java_path 25)"
 
   (
     umask 077
@@ -283,9 +319,11 @@ auth_token = "${GENERATED_TOKEN}"
 [minecraft]
 data_dir = "${DATA_DIR}"
 backups_dir = "${BACKUPS_DIR}"
-java_8_bin = "/opt/temurin-8-jre/bin/java"
-java_17_bin = "/opt/temurin-17-jre/bin/java"
-java_21_bin = "/opt/temurin-21-jre/bin/java"
+java_8_bin = "${JAVA_8_BIN}"
+java_16_bin = "${JAVA_16_BIN}"
+java_17_bin = "${JAVA_17_BIN}"
+java_21_bin = "${JAVA_21_BIN}"
+java_25_bin = "${JAVA_25_BIN}"
 memory = "auto"
 stop_timeout_secs = 45
 auto_restart_enabled = false

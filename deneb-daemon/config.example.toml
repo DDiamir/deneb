@@ -11,10 +11,13 @@ auth_token = "CHANGE_ME_SECRET_TOKEN"
 # Rutas locales en tu servidor Linux (soporta expansión de ~)
 data_dir = "~/deneb/server"
 backups_dir = "~/deneb/backups"
-# Rutas a Eclipse Temurin JRE (Java 8 para MC 1.14–1.16.5, Java 17 para MC 1.17–1.20.4, Java 21 para MC >= 1.20.5)
-java_8_bin = "/opt/temurin-8-jre/bin/java"
-java_17_bin = "/opt/temurin-17-jre/bin/java"
-java_21_bin = "/opt/temurin-21-jre/bin/java"
+# Rutas a Eclipse Temurin (instalados bajo demanda desde Settings -> Server (Daemon); se respetan rutas /opt/temurin-*-jre existentes)
+# Java 8: MC 1.0–1.16.5 | Java 16: MC 1.17–1.17.1 | Java 17: MC 1.18–1.20.4 | Java 21: MC 1.20.5–1.21.11 | Java 25: MC 26.1+
+java_8_bin = "~/.local/share/deneb/java/temurin-8-jre/bin/java"
+java_16_bin = "~/.local/share/deneb/java/temurin-16-jre/bin/java"
+java_17_bin = "~/.local/share/deneb/java/temurin-17-jre/bin/java"
+java_21_bin = "~/.local/share/deneb/java/temurin-21-jre/bin/java"
+java_25_bin = "~/.local/share/deneb/java/temurin-25-jre/bin/java"
 # Memoria máxima JVM (-Xms2G -Xmx<memory>). Usa "auto" para calcular ~70% de la RAM física (mín. 2048M).
 memory = "auto"
 stop_timeout_secs = 45

@@ -1064,20 +1064,52 @@
             <label for="daemon-backups-dir">Backups Directory (<code>backups_dir</code>)</label>
             <input type="text" id="daemon-backups-dir" class="input" required placeholder="~/deneb/backups" />
           </div>
-          <div class="form-group">
-            <label for="daemon-java8">Java 8 (MC 1.14 – 1.16.5)</label>
-            <input type="text" id="daemon-java8" class="input" required placeholder="/opt/temurin-8-jre/bin/java" />
-          </div>
-          <div class="form-row-2">
-            <div class="form-group">
-              <label for="daemon-java17">Java 17 (MC 1.17 – 1.20.4)</label>
-              <input type="text" id="daemon-java17" class="input" required placeholder="/opt/temurin-17-jre/bin/java" />
+          <div class="java-runtimes-section" id="daemon-java-runtimes-section">
+            <div class="java-runtimes-header">
+              <div>
+                <h4 class="java-runtimes-title">Java Runtimes (Eclipse Temurin)</h4>
+                <small class="muted-text">
+                  On-demand runtimes (<code>~/.local/share/deneb/java</code>). Existing <code>/opt/temurin-*</code> paths are respected.
+                </small>
+              </div>
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-refresh-java-runtimes">
+                Refresh
+              </button>
             </div>
-            <div class="form-group">
-              <label for="daemon-java21">Java 21 (MC &gt;= 1.20.5)</label>
-              <input type="text" id="daemon-java21" class="input" required placeholder="/opt/temurin-21-jre/bin/java" />
+            <div class="java-runtimes-list" id="daemon-java-runtimes-list">
+              <div class="empty-state">Connect to a server to manage Java runtimes.</div>
             </div>
           </div>
+
+          <details class="advanced-details">
+            <summary>Custom Java binary paths (advanced)</summary>
+            <div class="advanced-details-body">
+              <div class="form-row-2">
+                <div class="form-group">
+                  <label for="daemon-java8">Java 8 (MC 1.0 – 1.16.5)</label>
+                  <input type="text" id="daemon-java8" class="input input-sm" placeholder="~/.local/share/deneb/java/temurin-8-jre/bin/java" />
+                </div>
+                <div class="form-group">
+                  <label for="daemon-java16">Java 16 (MC 1.17 – 1.17.1)</label>
+                  <input type="text" id="daemon-java16" class="input input-sm" placeholder="~/.local/share/deneb/java/temurin-16-jre/bin/java" />
+                </div>
+              </div>
+              <div class="form-row-2">
+                <div class="form-group">
+                  <label for="daemon-java17">Java 17 (MC 1.18 – 1.20.4)</label>
+                  <input type="text" id="daemon-java17" class="input input-sm" placeholder="~/.local/share/deneb/java/temurin-17-jre/bin/java" />
+                </div>
+                <div class="form-group">
+                  <label for="daemon-java21">Java 21 (MC 1.20.5 – 1.21.11)</label>
+                  <input type="text" id="daemon-java21" class="input input-sm" placeholder="~/.local/share/deneb/java/temurin-21-jre/bin/java" />
+                </div>
+              </div>
+              <div class="form-group">
+                <label for="daemon-java25">Java 25 (MC 26.1+)</label>
+                <input type="text" id="daemon-java25" class="input input-sm" placeholder="~/.local/share/deneb/java/temurin-25-jre/bin/java" />
+              </div>
+            </div>
+          </details>
           <div class="form-group">
             <label for="daemon-ftp-user">Server FTP Username (<code>ftp_user</code>)</label>
             <input type="text" id="daemon-ftp-user" class="input" placeholder="username" />

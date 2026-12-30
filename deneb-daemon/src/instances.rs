@@ -137,8 +137,10 @@ pub fn build_instance_config(
             data_dir: PathBuf::from(format!("~/deneb_{}/server", instance_number)),
             backups_dir: PathBuf::from(format!("~/deneb_{}/backups", instance_number)),
             java_8_bin: active_cfg.minecraft.java_8_bin.clone(),
+            java_16_bin: active_cfg.minecraft.java_16_bin.clone(),
             java_17_bin: active_cfg.minecraft.java_17_bin.clone(),
             java_21_bin: active_cfg.minecraft.java_21_bin.clone(),
+            java_25_bin: active_cfg.minecraft.java_25_bin.clone(),
             memory: "auto".to_string(),
             stop_timeout_secs: active_cfg.minecraft.stop_timeout_secs,
             auto_restart_enabled: false,
@@ -510,8 +512,10 @@ mod tests {
         let mut active = AppConfig::default_with_generated_token();
         active.server.bind_host = "127.0.0.1".to_string();
         active.minecraft.java_8_bin = PathBuf::from("/custom/j8/bin/java");
+        active.minecraft.java_16_bin = PathBuf::from("/custom/j16/bin/java");
         active.minecraft.java_17_bin = PathBuf::from("/custom/j17/bin/java");
         active.minecraft.java_21_bin = PathBuf::from("/custom/j21/bin/java");
+        active.minecraft.java_25_bin = PathBuf::from("/custom/j25/bin/java");
         active.minecraft.memory = "12G".to_string();
         active.minecraft.max_backups = 9;
         active.minecraft.auto_restart_enabled = true;
@@ -531,12 +535,20 @@ mod tests {
             PathBuf::from("/custom/j8/bin/java")
         );
         assert_eq!(
+            new_cfg.minecraft.java_16_bin,
+            PathBuf::from("/custom/j16/bin/java")
+        );
+        assert_eq!(
             new_cfg.minecraft.java_17_bin,
             PathBuf::from("/custom/j17/bin/java")
         );
         assert_eq!(
             new_cfg.minecraft.java_21_bin,
             PathBuf::from("/custom/j21/bin/java")
+        );
+        assert_eq!(
+            new_cfg.minecraft.java_25_bin,
+            PathBuf::from("/custom/j25/bin/java")
         );
         assert_eq!(new_cfg.minecraft.memory, "auto");
         assert_eq!(new_cfg.minecraft.max_backups, 2);

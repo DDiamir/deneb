@@ -189,6 +189,8 @@ function resetServerRuntimeView(): void {
   state.propertiesDirty = false;
   state.fabricVersions = null;
   state.daemonConfig = null;
+  state.javaRuntimes = [];
+  state.javaBusyMajor = null;
   resetMetricsDisplay();
   renderConsoleFull({ resetScrollState: true });
   renderPlayers();

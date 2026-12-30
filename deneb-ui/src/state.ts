@@ -10,6 +10,7 @@ import type {
   FtpInfo,
   HistoryEntry,
   InstalledFabricInfo,
+  JavaRuntimeInfo,
   MetricsSnapshot,
   ModItem,
   PlayersOverview,
@@ -64,6 +65,8 @@ export interface AppState {
   propertiesDirty: boolean;
   fabricVersions: FabricVersionsResponse | null;
   daemonConfig: DaemonConfigResponse | null;
+  javaRuntimes: JavaRuntimeInfo[];
+  javaBusyMajor: number | null;
   busyAction: boolean;
   settingsMode: "edit" | "add";
   addServerMode: "instance" | "external";
@@ -125,6 +128,8 @@ export const state: AppState = {
   propertiesDirty: false,
   fabricVersions: null,
   daemonConfig: null,
+  javaRuntimes: [],
+  javaBusyMajor: null,
   busyAction: false,
   settingsMode: "edit",
   addServerMode: "instance",

@@ -5,6 +5,7 @@ mod datapacks;
 mod fabric;
 mod ftp;
 mod instances;
+mod java_runtimes;
 mod minecraft;
 mod models;
 mod mods;

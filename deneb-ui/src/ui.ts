@@ -151,10 +151,16 @@ export function predictJavaForMc(mcVersion: string): string {
   if (major < 1 || (major === 1 && minor < 17)) {
     return "Temurin 8 JRE (Java 8)";
   }
+  if (major === 1 && minor < 18) {
+    return "Temurin 16 JRE (Java 16)";
+  }
   if (major === 1 && (minor < 20 || (minor === 20 && patch < 5))) {
     return "Temurin 17 JRE (Java 17)";
   }
-  return "Temurin 21 JRE (Java 21)";
+  if (major < 26 || (major === 26 && minor < 1)) {
+    return "Temurin 21 JRE (Java 21)";
+  }
+  return "Temurin 25 JRE (Java 25)";
 }
 
 export async function runApiAction(fn: (client: DaemonClient) => Promise<void>): Promise<void> {

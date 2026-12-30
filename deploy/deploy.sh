@@ -4,14 +4,14 @@ set -euo pipefail
 # Despliegue remoto de deneb-daemon en cualquier servidor Linux con systemd de usuario.
 #
 # Uso:
-#   ./deploy/deploy.sh <usuario@host> [--remote-build | --binary] [--new-instance]
-#   TARGET=<usuario@host> ./deploy/deploy.sh [--remote-build | --binary] [--new-instance]
+#   ./deploy/deploy.sh <usuario@host> [--remote-build | --binary] [--new-instance] [--install-java]
+#   TARGET=<usuario@host> ./deploy/deploy.sh [--remote-build | --binary] [--new-instance] [--install-java]
 #
 # Ejemplos:
 #   ./deploy/deploy.sh usuario@192.168.1.100
 #   ./deploy/deploy.sh usuario@192.168.1.100 --new-instance
 #   ./deploy/deploy.sh usuario@100.64.0.10 --remote-build
-#   TARGET=usuario@mc.example.com ./deploy/deploy.sh --binary --new-instance
+#   TARGET=usuario@mc.example.com ./deploy/deploy.sh --binary --new-instance --install-java
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
@@ -20,14 +20,16 @@ DAEMON_DIR="${ROOT_DIR}/deneb-daemon"
 print_usage() {
   cat <<'EOF'
 Uso:
-  ./deploy/deploy.sh <usuario@host> [--remote-build | --binary] [--new-instance]
-  TARGET=<usuario@host> ./deploy/deploy.sh [--remote-build | --binary] [--new-instance]
+  ./deploy/deploy.sh <usuario@host> [--remote-build | --binary] [--new-instance] [--install-java]
+  TARGET=<usuario@host> ./deploy/deploy.sh [--remote-build | --binary] [--new-instance] [--install-java]
 
 Opciones:
   --remote-build  Transfiere el código fuente y compila nativamente en el servidor remoto.
   --binary        Compila localmente (--release) y transfiere el binario vía SCP.
   --new-instance  Crea automáticamente la siguiente instancia aislada (deneb_2 :8766,
                   deneb_3 :8767, etc.) sin modificar ni detener las instancias existentes.
+  --install-java  Preinstala sin sudo los runtimes Eclipse Temurin (8, 16, 17, 21, 25)
+                  faltantes en ~/.local/share/deneb/java (por defecto se instalan bajo demanda desde deneb-ui).
   -h, --help      Muestra esta ayuda.
 
 Por defecto (modo auto), compila en el servidor remoto si detecta cargo; en caso contrario,
@@ -39,12 +41,14 @@ REMOTE="${TARGET:-}"
 BASE_PORT="${DENEB_BASE_PORT:-8765}"
 MODE="auto"
 NEW_INSTANCE="false"
+INSTALL_JAVA="false"
 
 for arg in "$@"; do
   case "$arg" in
     --remote-build) MODE="remote" ;;
     --binary) MODE="binary" ;;
     --new-instance) NEW_INSTANCE="true" ;;
+    --install-java) INSTALL_JAVA="true" ;;
     -h|--help)
       print_usage
       exit 0
@@ -80,40 +84,50 @@ REMOTE_HOST="${REMOTE#*@}"
 echo "==> Conectando con ${REMOTE}..."
 ssh "${REMOTE}" 'mkdir -p "$HOME/deneb-daemon" "$HOME/.config/deneb-daemon" "$HOME/.config/systemd/user"'
 
-echo "==> Verificando runtimes Eclipse Temurin JRE (8, 17, 21) en ${REMOTE}..."
-MISSING_JRES="$(ssh "${REMOTE}" '
-  missing=""
-  for ver in 8 17 21; do
-    if [ ! -x "/opt/temurin-${ver}-jre/bin/java" ]; then
-      missing="${missing} ${ver}"
-    fi
-  done
-  echo "${missing# }"
-')"
-
-if [[ -n "${MISSING_JRES}" ]]; then
-  echo "==> Instalando Eclipse Temurin JRE faltantes (${MISSING_JRES}) en /opt/..."
-  JRE_CMD='set -euo pipefail
+if [[ "${INSTALL_JAVA}" == "true" ]]; then
+  echo "==> Preinstalando runtimes Eclipse Temurin (8, 16, 17, 21, 25) faltantes sin sudo en ~/.local/share/deneb/java..."
+  ssh "${REMOTE}" 'bash -s' <<'INSTALL_JAVA_EOF'
+set -euo pipefail
 case "$(uname -m)" in
   x86_64|amd64) ADOPTIUM_ARCH="x64" ;;
   aarch64|arm64) ADOPTIUM_ARCH="aarch64" ;;
   *) echo "Error: arquitectura no soportada: $(uname -m)" >&2; exit 1 ;;
 esac
-for ver in '"${MISSING_JRES}"'; do
-  target_dir="/opt/temurin-${ver}-jre"
-  if [ -x "${target_dir}/bin/java" ]; then
-    echo "    Temurin ${ver} JRE ya existe en ${target_dir}; omitiendo descarga."
+base_dir="$HOME/.local/share/deneb/java"
+mkdir -p "${base_dir}"
+for ver in 8 16 17 21 25; do
+  opt_bin="/opt/temurin-${ver}-jre/bin/java"
+  target_dir="${base_dir}/temurin-${ver}-jre"
+  if [[ -x "${opt_bin}" ]]; then
+    echo "    Temurin ${ver} detectado en ${opt_bin}; omitiendo descarga."
     continue
   fi
-  url="https://api.adoptium.net/v3/binary/latest/${ver}/ga/linux/${ADOPTIUM_ARCH}/jre/hotspot/normal/eclipse"
-  echo "    Descargando Eclipse Temurin ${ver} JRE (${ADOPTIUM_ARCH}) en ${target_dir}..."
-  sudo mkdir -p "${target_dir}"
-  curl -fSL "${url}" | sudo tar -xz --strip-components=1 -C "${target_dir}"
-  sudo chmod -R a+rX "${target_dir}"
-done'
-  ssh -t "${REMOTE}" "bash -c $(printf '%q' "${JRE_CMD}")"
+  if [[ -x "${target_dir}/bin/java" ]]; then
+    echo "    Temurin ${ver} ya instalado en ${target_dir}; omitiendo descarga."
+    continue
+  fi
+  installed=false
+  for kind in jre jdk; do
+    url="https://api.adoptium.net/v3/binary/latest/${ver}/ga/linux/${ADOPTIUM_ARCH}/${kind}/hotspot/normal/eclipse"
+    tmp_dir="${base_dir}/.staging-temurin-${ver}-$$"
+    rm -rf "${tmp_dir}" && mkdir -p "${tmp_dir}"
+    echo "    Descargando Eclipse Temurin ${ver} ${kind^^} (${ADOPTIUM_ARCH}) en ${target_dir}..."
+    if curl -fsSL "${url}" | tar -xz --strip-components=1 -C "${tmp_dir}" && [[ -x "${tmp_dir}/bin/java" ]]; then
+      rm -rf "${target_dir}"
+      mv "${tmp_dir}" "${target_dir}"
+      installed=true
+      break
+    else
+      rm -rf "${tmp_dir}"
+    fi
+  done
+  if [[ "${installed}" != "true" ]]; then
+    echo "Advertencia: no se pudo instalar Eclipse Temurin ${ver} (${ADOPTIUM_ARCH})." >&2
+  fi
+done
+INSTALL_JAVA_EOF
 else
-  echo "    Eclipse Temurin JRE 8, 17 y 21 ya están instalados en /opt/; omitiendo descarga."
+  echo "==> Omitiendo descarga masiva de runtimes Java (instalación bajo demanda desde Settings -> Server (Daemon) en deneb-ui; usa --install-java para preinstalar)."
 fi
 
 if [[ "${MODE}" == "auto" ]]; then
@@ -263,10 +277,24 @@ fi
 
 mkdir -p "${DATA_DIR}" "${DATA_DIR}/mods" "${BACKUPS_DIR}"
 
+resolve_java_path() {
+  local ver="$1"
+  if [[ -x "/opt/temurin-${ver}-jre/bin/java" ]]; then
+    echo "/opt/temurin-${ver}-jre/bin/java"
+  else
+    echo "$HOME/.local/share/deneb/java/temurin-${ver}-jre/bin/java"
+  fi
+}
+
 CONFIG_CREATED=false
 if [[ ! -f "${CONFIG_FILE}" ]]; then
   GENERATED_TOKEN="$(generate_token)"
   FTP_USER="${USER:-minecraft}"
+  JAVA_8_BIN="$(resolve_java_path 8)"
+  JAVA_16_BIN="$(resolve_java_path 16)"
+  JAVA_17_BIN="$(resolve_java_path 17)"
+  JAVA_21_BIN="$(resolve_java_path 21)"
+  JAVA_25_BIN="$(resolve_java_path 25)"
 
   (
     umask 077
@@ -281,9 +309,11 @@ auth_token = "${GENERATED_TOKEN}"
 [minecraft]
 data_dir = "${DATA_DIR}"
 backups_dir = "${BACKUPS_DIR}"
-java_8_bin = "/opt/temurin-8-jre/bin/java"
-java_17_bin = "/opt/temurin-17-jre/bin/java"
-java_21_bin = "/opt/temurin-21-jre/bin/java"
+java_8_bin = "${JAVA_8_BIN}"
+java_16_bin = "${JAVA_16_BIN}"
+java_17_bin = "${JAVA_17_BIN}"
+java_21_bin = "${JAVA_21_BIN}"
+java_25_bin = "${JAVA_25_BIN}"
 memory = "auto"
 stop_timeout_secs = 45
 auto_restart_enabled = false

@@ -55,12 +55,14 @@ impl ServerManager {
 
         if !java_bin.exists() {
             let requirement = match java_major {
-                8 => "Eclipse Temurin 8 JRE (required for Minecraft 1.14 - 1.16.5)",
-                17 => "Eclipse Temurin 17 JRE (required for Minecraft 1.17 - 1.20.4)",
-                _ => "Eclipse Temurin 21 JRE (required for Minecraft >= 1.20.5)",
+                8 => "Eclipse Temurin 8 (required for Minecraft 1.0 - 1.16.5)",
+                16 => "Eclipse Temurin 16 (required for Minecraft 1.17 - 1.17.1)",
+                17 => "Eclipse Temurin 17 (required for Minecraft 1.18 - 1.20.4)",
+                25 => "Eclipse Temurin 25 (required for Minecraft 26.1+)",
+                _ => "Eclipse Temurin 21 (required for Minecraft 1.20.5 - 1.21.11)",
             };
             bail!(
-                "Missing {}: Java executable not found at {}. Install it on the server or adjust the path in Settings -> Server (Daemon).",
+                "Missing {}: Java executable not found at {}. Install it on demand from Settings -> Server (Daemon) -> Java Runtimes.",
                 requirement,
                 java_bin.display()
             );
@@ -109,6 +111,7 @@ impl ServerManager {
             rt.status = ServerStatus::Starting;
             rt.stdin = stdin;
             rt.pid = pid;
+            rt.active_java_major = Some(java_major);
             rt.started_at = Some(Utc::now());
             rt.next_auto_restart_at = None;
             rt.online_players.clear();
@@ -178,6 +181,7 @@ impl ServerManager {
                 let mut rt = mgr.runtime.write().await;
                 rt.stdin = None;
                 rt.pid = None;
+                rt.active_java_major = None;
                 rt.started_at = None;
                 rt.next_auto_restart_at = None;
                 rt.kill_tx = None;

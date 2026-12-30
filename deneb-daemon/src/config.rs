@@ -12,6 +12,7 @@ pub const DEFAULT_AUTO_RESTART_MINUTES: u64 = 360; // 6 horas
 pub const MIN_MAX_BACKUPS: usize = 1;
 pub const DEFAULT_MAX_BACKUPS: usize = 2;
 pub const MAX_MAX_BACKUPS: usize = 50;
+pub const SUPPORTED_JAVA_MAJORS: [u8; 5] = [8, 16, 17, 21, 25];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppConfig {
@@ -38,10 +39,14 @@ pub struct MinecraftConfig {
     pub backups_dir: PathBuf,
     #[serde(default = "default_java_8", alias = "java8_path")]
     pub java_8_bin: PathBuf,
+    #[serde(default = "default_java_16", alias = "java16_path")]
+    pub java_16_bin: PathBuf,
     #[serde(default = "default_java_17", alias = "java17_path")]
     pub java_17_bin: PathBuf,
     #[serde(default = "default_java_21", alias = "java21_path")]
     pub java_21_bin: PathBuf,
+    #[serde(default = "default_java_25", alias = "java25_path")]
+    pub java_25_bin: PathBuf,
     #[serde(default = "default_memory")]
     pub memory: String,
     #[serde(default = "default_stop_timeout")]
@@ -124,16 +129,105 @@ fn default_backups_dir() -> PathBuf {
     expand_tilde(Path::new("~/deneb/backups"))
 }
 
+pub fn managed_java_base_dir() -> PathBuf {
+    expand_tilde(Path::new("~/.local/share/deneb/java"))
+}
+
+pub fn managed_java_dir(major: u8) -> PathBuf {
+    managed_java_base_dir().join(format!("temurin-{}-jre", major))
+}
+
+pub fn managed_java_bin(major: u8) -> PathBuf {
+    managed_java_dir(major).join("bin").join("java")
+}
+
+pub fn system_java_bin(major: u8) -> PathBuf {
+    PathBuf::from(format!("/opt/temurin-{}-jre/bin/java", major))
+}
+
+pub fn is_executable_file(path: &Path) -> bool {
+    let Ok(meta) = fs::metadata(path) else {
+        return false;
+    };
+    if !meta.is_file() {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        return meta.permissions().mode() & 0o111 != 0;
+    }
+    #[cfg(not(unix))]
+    {
+        true
+    }
+}
+
 fn default_java_8() -> PathBuf {
-    PathBuf::from("/opt/temurin-8-jre/bin/java")
+    managed_java_bin(8)
+}
+
+fn default_java_16() -> PathBuf {
+    managed_java_bin(16)
 }
 
 fn default_java_17() -> PathBuf {
-    PathBuf::from("/opt/temurin-17-jre/bin/java")
+    managed_java_bin(17)
 }
 
 fn default_java_21() -> PathBuf {
-    PathBuf::from("/opt/temurin-21-jre/bin/java")
+    managed_java_bin(21)
+}
+
+fn default_java_25() -> PathBuf {
+    managed_java_bin(25)
+}
+
+impl MinecraftConfig {
+    pub fn java_bin_for_major(&self, major: u8) -> &Path {
+        match major {
+            8 => self.java_8_bin.as_path(),
+            16 => self.java_16_bin.as_path(),
+            17 => self.java_17_bin.as_path(),
+            21 => self.java_21_bin.as_path(),
+            25 => self.java_25_bin.as_path(),
+            _ => self.java_21_bin.as_path(),
+        }
+    }
+
+    pub fn set_java_bin_for_major(&mut self, major: u8, path: PathBuf) {
+        match major {
+            8 => self.java_8_bin = path,
+            16 => self.java_16_bin = path,
+            17 => self.java_17_bin = path,
+            21 => self.java_21_bin = path,
+            25 => self.java_25_bin = path,
+            _ => self.java_21_bin = path,
+        }
+    }
+
+    pub fn resolve_java_bin_with(
+        &self,
+        major: u8,
+        managed_bin: &Path,
+        system_bin: &Path,
+    ) -> PathBuf {
+        let configured = self.java_bin_for_major(major);
+        if is_executable_file(configured) {
+            return configured.to_path_buf();
+        }
+        if is_executable_file(managed_bin) {
+            return managed_bin.to_path_buf();
+        }
+        if is_executable_file(system_bin) {
+            return system_bin.to_path_buf();
+        }
+        configured.to_path_buf()
+    }
+
+    pub fn resolve_java_bin(&self, major: u8) -> PathBuf {
+        self.resolve_java_bin_with(major, &managed_java_bin(major), &system_java_bin(major))
+    }
 }
 
 fn default_memory() -> String {
@@ -319,8 +413,10 @@ impl AppConfig {
                 data_dir: default_data_dir(),
                 backups_dir: default_backups_dir(),
                 java_8_bin: default_java_8(),
+                java_16_bin: default_java_16(),
                 java_17_bin: default_java_17(),
                 java_21_bin: default_java_21(),
+                java_25_bin: default_java_25(),
                 memory: default_memory(),
                 stop_timeout_secs: default_stop_timeout(),
                 auto_restart_enabled: false,
@@ -337,8 +433,10 @@ impl AppConfig {
         self.minecraft.data_dir = expand_tilde(&self.minecraft.data_dir);
         self.minecraft.backups_dir = expand_tilde(&self.minecraft.backups_dir);
         self.minecraft.java_8_bin = expand_tilde(&self.minecraft.java_8_bin);
+        self.minecraft.java_16_bin = expand_tilde(&self.minecraft.java_16_bin);
         self.minecraft.java_17_bin = expand_tilde(&self.minecraft.java_17_bin);
         self.minecraft.java_21_bin = expand_tilde(&self.minecraft.java_21_bin);
+        self.minecraft.java_25_bin = expand_tilde(&self.minecraft.java_25_bin);
         self.ftp.systemctl_bin = expand_tilde(&self.ftp.systemctl_bin);
     }
 
@@ -554,10 +652,89 @@ backups_dir = "~/deneb/backups"
         assert_eq!(cfg.minecraft.auto_restart_interval_minutes, 360);
         assert!(!cfg.minecraft.auto_restart_backup);
         assert_eq!(cfg.minecraft.max_backups, 2);
+        assert_eq!(cfg.minecraft.java_8_bin, managed_java_bin(8));
+        assert_eq!(cfg.minecraft.java_16_bin, managed_java_bin(16));
+        assert_eq!(cfg.minecraft.java_17_bin, managed_java_bin(17));
+        assert_eq!(cfg.minecraft.java_21_bin, managed_java_bin(21));
+        assert_eq!(cfg.minecraft.java_25_bin, managed_java_bin(25));
+    }
+
+    #[test]
+    fn test_existing_opt_paths_preserved_with_new_defaults() {
+        let existing_toml = r#"
+[server]
+bind_host = "0.0.0.0"
+port = 8765
+auth_token = "test_token"
+
+[minecraft]
+data_dir = "~/deneb/server"
+backups_dir = "~/deneb/backups"
+java_8_bin = "/opt/temurin-8-jre/bin/java"
+java_17_bin = "/opt/temurin-17-jre/bin/java"
+java_21_bin = "/opt/temurin-21-jre/bin/java"
+"#;
+        let cfg: AppConfig = toml::from_str(existing_toml).expect("existing toml should parse");
         assert_eq!(
             cfg.minecraft.java_8_bin,
             PathBuf::from("/opt/temurin-8-jre/bin/java")
         );
+        assert_eq!(cfg.minecraft.java_16_bin, managed_java_bin(16));
+        assert_eq!(
+            cfg.minecraft.java_17_bin,
+            PathBuf::from("/opt/temurin-17-jre/bin/java")
+        );
+        assert_eq!(
+            cfg.minecraft.java_21_bin,
+            PathBuf::from("/opt/temurin-21-jre/bin/java")
+        );
+        assert_eq!(cfg.minecraft.java_25_bin, managed_java_bin(25));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn test_resolve_java_bin_precedence() {
+        use std::os::unix::fs::PermissionsExt;
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!(
+            "deneb-java-resolve-{}-{}",
+            std::process::id(),
+            nanos
+        ));
+        fs::create_dir_all(&dir).unwrap();
+
+        let make_exec = |name: &str| {
+            let p = dir.join(name);
+            fs::write(&p, "#!/bin/sh\n").unwrap();
+            fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).unwrap();
+            p
+        };
+
+        let configured = make_exec("configured-java");
+        let managed = make_exec("managed-java");
+        let system = make_exec("system-java");
+        let missing = dir.join("missing-java");
+
+        let mut cfg = AppConfig::default_with_generated_token().minecraft;
+        cfg.java_16_bin = configured.clone();
+        assert_eq!(
+            cfg.resolve_java_bin_with(16, &managed, &system),
+            configured
+        );
+
+        cfg.java_16_bin = missing.clone();
+        assert_eq!(cfg.resolve_java_bin_with(16, &managed, &system), managed);
+
+        assert_eq!(cfg.resolve_java_bin_with(16, &missing, &system), system);
+
+        assert_eq!(cfg.resolve_java_bin_with(16, &missing, &missing), missing);
+
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

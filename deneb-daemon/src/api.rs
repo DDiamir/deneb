@@ -2,6 +2,7 @@ use crate::config::{host_total_ram_mb, relative_to_home, verify_token};
 use crate::datapacks;
 use crate::fabric::{self, FabricUpdateRequest};
 use crate::instances;
+use crate::java_runtimes;
 use crate::minecraft::{detect_fabric_jar, is_eula_accepted, ServerManager};
 use crate::models::{ServerStatus, UpdateDaemonConfigRequest, WsEvent};
 use crate::mods;
@@ -29,6 +30,9 @@ pub fn build_router(state: AppState) -> Router {
         .route("/status", get(get_status))
         .route("/ws-ticket", post(create_ws_ticket))
         .route("/config", get(get_config).put(put_config))
+        .route("/java", get(list_java_runtimes))
+        .route("/java/{major}/install", post(install_java_runtime))
+        .route("/java/{major}", delete(delete_java_runtime))
         .route("/instances", post(create_instance))
         .route("/eula/accept", post(accept_eula))
         .route("/server/start", post(start_server))
@@ -166,6 +170,52 @@ async fn put_config(
     match state.update_daemon_config(body).await {
         Ok(cfg) => Json(cfg).into_response(),
         Err(e) => api_error(StatusCode::BAD_REQUEST, e),
+    }
+}
+
+async fn list_java_runtimes(State(state): State<AppState>) -> impl IntoResponse {
+    Json(java_runtimes::list_java_runtimes(&state).await)
+}
+
+async fn install_java_runtime(
+    State(state): State<AppState>,
+    AxumPath(major): AxumPath<u8>,
+) -> Response {
+    match java_runtimes::install_java_runtime(&state, major).await {
+        Ok(info) => Json(info).into_response(),
+        Err(e) => {
+            let msg = e.to_string();
+            let code = if msg.contains("Unsupported Java") {
+                StatusCode::BAD_REQUEST
+            } else if msg.contains("Adoptium") || msg.contains("download") {
+                StatusCode::BAD_GATEWAY
+            } else {
+                StatusCode::INTERNAL_SERVER_ERROR
+            };
+            api_error(code, msg)
+        }
+    }
+}
+
+async fn delete_java_runtime(
+    State(state): State<AppState>,
+    AxumPath(major): AxumPath<u8>,
+) -> Response {
+    match java_runtimes::delete_java_runtime(&state, major).await {
+        Ok(info) => Json(info).into_response(),
+        Err(e) => {
+            let msg = e.to_string();
+            let code = if msg.contains("Unsupported Java") {
+                StatusCode::BAD_REQUEST
+            } else if msg.contains("in use") || msg.contains("externally") {
+                StatusCode::CONFLICT
+            } else if msg.contains("not installed") {
+                StatusCode::NOT_FOUND
+            } else {
+                StatusCode::INTERNAL_SERVER_ERROR
+            };
+            api_error(code, msg)
+        }
     }
 }
 

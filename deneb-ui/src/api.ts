@@ -10,6 +10,8 @@ import type {
   EndpointProbeResult,
   FabricUpdateResponse,
   FabricVersionsResponse,
+  JavaRuntimeInfo,
+  JavaRuntimesResponse,
   ModItem,
   PlayersOverview,
   PropertyEntry,
@@ -309,6 +311,22 @@ export class DaemonClient {
     return this.request("/api/config", {
       method: "PUT",
       body: JSON.stringify(cfg),
+    });
+  }
+
+  getJavaRuntimes(): Promise<JavaRuntimesResponse> {
+    return this.request("/api/java");
+  }
+
+  installJavaRuntime(major: number): Promise<JavaRuntimeInfo> {
+    return this.request(`/api/java/${encodeURIComponent(String(major))}/install`, {
+      method: "POST",
+    });
+  }
+
+  deleteJavaRuntime(major: number): Promise<JavaRuntimeInfo> {
+    return this.request(`/api/java/${encodeURIComponent(String(major))}`, {
+      method: "DELETE",
     });
   }
 

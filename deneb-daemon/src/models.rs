@@ -105,8 +105,10 @@ pub struct DaemonConfigResponse {
     pub data_dir: String,
     pub backups_dir: String,
     pub java_8_bin: String,
+    pub java_16_bin: String,
     pub java_17_bin: String,
     pub java_21_bin: String,
+    pub java_25_bin: String,
     pub ftp_user: String,
     pub auto_restart_enabled: bool,
     pub auto_restart_interval_minutes: u64,
@@ -121,10 +123,14 @@ pub struct UpdateDaemonConfigRequest {
     pub backups_dir: String,
     #[serde(default, alias = "java8_path")]
     pub java_8_bin: Option<String>,
+    #[serde(default, alias = "java16_path")]
+    pub java_16_bin: Option<String>,
     #[serde(alias = "java17_path")]
     pub java_17_bin: String,
     #[serde(alias = "java21_path")]
     pub java_21_bin: String,
+    #[serde(default, alias = "java25_path")]
+    pub java_25_bin: Option<String>,
     pub ftp_user: String,
     #[serde(default)]
     pub auto_restart_enabled: Option<bool>,
@@ -143,6 +149,22 @@ pub struct CreateInstanceResponse {
     pub auth_token: String,
     pub data_dir: String,
     pub backups_dir: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct JavaRuntimeInfo {
+    pub major: u8,
+    pub installed: bool,
+    pub managed: bool,
+    pub path: String,
+    pub version: Option<String>,
+    pub size_bytes: Option<u64>,
+    pub in_use: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct JavaRuntimesResponse {
+    pub runtimes: Vec<JavaRuntimeInfo>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

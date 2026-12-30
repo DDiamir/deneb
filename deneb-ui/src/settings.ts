@@ -9,16 +9,25 @@ import {
 } from "./api";
 import { recordHistory } from "./history";
 import { getActiveProfile, state } from "./state";
-import type { ServerProfile } from "./types";
+import type { JavaRuntimeInfo, ServerProfile } from "./types";
 import {
   $,
   askConfirm,
   formatMbGiB,
+  formatSize,
   getProfileEndpointLabel,
   notifyStatusChanged,
   runApiAction,
   showToast,
 } from "./ui";
+
+const JAVA_MC_RANGES: Record<number, string> = {
+  8: "MC 1.0 – 1.16.5",
+  16: "MC 1.17 – 1.17.1",
+  17: "MC 1.18 – 1.20.4",
+  21: "MC 1.20.5 – 1.21.11",
+  25: "MC 26.1+",
+};
 
 export interface SettingsCallbacks {
   onResetView: () => void;
@@ -266,6 +275,190 @@ export function closeSettingsModal(): void {
   modal.classList.remove("modal-backdrop-first-run");
 }
 
+function renderJavaRuntimes(): void {
+  const listEl = $("daemon-java-runtimes-list");
+  const refreshBtn = $<HTMLButtonElement>("btn-refresh-java-runtimes");
+  listEl.innerHTML = "";
+
+  if (!state.client) {
+    refreshBtn.disabled = true;
+    listEl.innerHTML = `<div class="empty-state">Connect to a server to manage Java runtimes.</div>`;
+    return;
+  }
+
+  refreshBtn.disabled = state.javaBusyMajor !== null;
+
+  if (state.javaRuntimes.length === 0) {
+    listEl.innerHTML = `<div class="empty-state">Loading Java runtimes...</div>`;
+    return;
+  }
+
+  for (const rt of state.javaRuntimes) {
+    listEl.appendChild(buildJavaRuntimeRow(rt));
+  }
+}
+
+function buildJavaRuntimeRow(rt: JavaRuntimeInfo): HTMLElement {
+  const row = document.createElement("div");
+  row.className = "java-runtime-row";
+
+  const info = document.createElement("div");
+  info.className = "java-runtime-info";
+
+  const titleRow = document.createElement("div");
+  titleRow.className = "java-runtime-title-row";
+
+  const title = document.createElement("span");
+  title.className = "java-runtime-name";
+  title.textContent = `Java ${rt.major}`;
+
+  const mcRange = document.createElement("span");
+  mcRange.className = "java-runtime-range";
+  mcRange.textContent = JAVA_MC_RANGES[rt.major] ?? "";
+
+  const statusBadge = document.createElement("span");
+  statusBadge.className = `java-runtime-badge ${
+    rt.installed ? "java-runtime-badge-installed" : "java-runtime-badge-missing"
+  }`;
+  statusBadge.textContent = rt.installed ? "Installed" : "Not Installed";
+
+  titleRow.append(title, mcRange, statusBadge);
+
+  if (rt.installed && !rt.managed) {
+    const sysBadge = document.createElement("span");
+    sysBadge.className = "java-runtime-badge java-runtime-badge-system";
+    sysBadge.textContent = "System";
+    sysBadge.title = "External runtime (not managed by Deneb)";
+    titleRow.appendChild(sysBadge);
+  }
+
+  if (rt.in_use) {
+    const useBadge = document.createElement("span");
+    useBadge.className = "java-runtime-badge java-runtime-badge-inuse";
+    useBadge.textContent = "In Use";
+    titleRow.appendChild(useBadge);
+  }
+
+  const meta = document.createElement("div");
+  meta.className = "java-runtime-meta";
+  const parts: string[] = [];
+  if (rt.installed && rt.version) parts.push(`v${rt.version}`);
+  if (rt.installed && rt.size_bytes != null) parts.push(formatSize(rt.size_bytes));
+  meta.textContent =
+    parts.length > 0 ? parts.join(" · ") : rt.installed ? "Executable available" : "On-demand download from Adoptium";
+
+  const pathEl = document.createElement("code");
+  pathEl.className = "java-runtime-path";
+  pathEl.textContent = rt.path;
+  pathEl.title = rt.path;
+
+  info.append(titleRow, meta, pathEl);
+
+  const actions = document.createElement("div");
+  actions.className = "java-runtime-actions";
+
+  const anyBusy = state.javaBusyMajor !== null;
+  const isThisBusy = state.javaBusyMajor === rt.major;
+
+  if (!rt.installed) {
+    const installBtn = document.createElement("button");
+    installBtn.type = "button";
+    installBtn.className = "btn btn-primary btn-sm";
+    installBtn.textContent = isThisBusy ? "Installing..." : "Install";
+    installBtn.disabled = anyBusy;
+    installBtn.addEventListener("click", () => void handleInstallJavaRuntime(rt.major));
+    actions.appendChild(installBtn);
+  } else {
+    const removeBtn = document.createElement("button");
+    removeBtn.type = "button";
+    removeBtn.className = "btn btn-danger btn-sm";
+    removeBtn.textContent = isThisBusy ? "Removing..." : "Remove";
+    removeBtn.disabled = anyBusy || rt.in_use || !rt.managed;
+    if (rt.in_use) {
+      removeBtn.title = "Stop the running server before removing this runtime.";
+    } else if (!rt.managed) {
+      removeBtn.title = "External system runtime cannot be removed from Deneb.";
+    }
+    removeBtn.addEventListener("click", () => void handleRemoveJavaRuntime(rt));
+    actions.appendChild(removeBtn);
+  }
+
+  row.append(info, actions);
+  return row;
+}
+
+export async function loadJavaRuntimes(): Promise<void> {
+  if (!state.client) {
+    state.javaRuntimes = [];
+    renderJavaRuntimes();
+    return;
+  }
+
+  renderJavaRuntimes();
+  try {
+    const res = await state.client.getJavaRuntimes();
+    state.javaRuntimes = res.runtimes;
+    renderJavaRuntimes();
+  } catch (e) {
+    const listEl = $("daemon-java-runtimes-list");
+    listEl.innerHTML = `<div class="empty-state">Failed to load Java runtimes.</div>`;
+    showToast(`Failed to load Java runtimes: ${(e as Error).message}`, "error");
+  }
+}
+
+async function handleInstallJavaRuntime(major: number): Promise<void> {
+  if (!state.client || state.javaBusyMajor !== null) return;
+  state.javaBusyMajor = major;
+  renderJavaRuntimes();
+  showToast(`Downloading and installing Eclipse Temurin ${major}...`, "info");
+
+  try {
+    const info = await state.client.installJavaRuntime(major);
+    showToast(
+      `Installed Eclipse Temurin ${major}${info.version ? ` (${info.version})` : ""}.`,
+      "success",
+    );
+    recordHistory(
+      "config",
+      "Installed Java runtime",
+      `Eclipse Temurin ${major}${info.version ? ` v${info.version}` : ""} (${info.path})`,
+      "success",
+    );
+    await populateDaemonConfigForm();
+  } catch (e) {
+    showToast(`Failed to install Java ${major}: ${(e as Error).message}`, "error");
+  } finally {
+    state.javaBusyMajor = null;
+    renderJavaRuntimes();
+  }
+}
+
+async function handleRemoveJavaRuntime(rt: JavaRuntimeInfo): Promise<void> {
+  if (!state.client || state.javaBusyMajor !== null) return;
+  const ok = await askConfirm(
+    "Remove Java runtime",
+    `Remove managed Eclipse Temurin ${rt.major} from:\n\n${rt.path}\n\nYou can reinstall it on demand at any time.`,
+    "Remove",
+    "warning",
+  );
+  if (!ok) return;
+
+  state.javaBusyMajor = rt.major;
+  renderJavaRuntimes();
+
+  try {
+    await state.client.deleteJavaRuntime(rt.major);
+    showToast(`Removed Eclipse Temurin ${rt.major}.`, "info");
+    recordHistory("config", "Removed Java runtime", `Eclipse Temurin ${rt.major}`, "warn");
+    await populateDaemonConfigForm();
+  } catch (e) {
+    showToast(`Failed to remove Java ${rt.major}: ${(e as Error).message}`, "error");
+  } finally {
+    state.javaBusyMajor = null;
+    renderJavaRuntimes();
+  }
+}
+
 export async function populateDaemonConfigForm(): Promise<void> {
   const disconnectedBox = $("daemon-config-disconnected");
   const saveBtn = $<HTMLButtonElement>("btn-save-daemon-cfg");
@@ -274,8 +467,10 @@ export async function populateDaemonConfigForm(): Promise<void> {
     "daemon-data-dir",
     "daemon-backups-dir",
     "daemon-java8",
+    "daemon-java16",
     "daemon-java17",
     "daemon-java21",
+    "daemon-java25",
     "daemon-ftp-user",
   ].map((id) => $<HTMLInputElement>(id));
 
@@ -284,6 +479,8 @@ export async function populateDaemonConfigForm(): Promise<void> {
     saveBtn.disabled = true;
     inputs.forEach((inp) => (inp.disabled = true));
     $("daemon-ram-hint").innerHTML = `Host physical RAM: <strong>--</strong>`;
+    state.javaRuntimes = [];
+    renderJavaRuntimes();
     return;
   }
 
@@ -301,8 +498,10 @@ export async function populateDaemonConfigForm(): Promise<void> {
     $<HTMLInputElement>("daemon-data-dir").value = cfg.data_dir;
     $<HTMLInputElement>("daemon-backups-dir").value = cfg.backups_dir;
     $<HTMLInputElement>("daemon-java8").value = cfg.java_8_bin;
+    $<HTMLInputElement>("daemon-java16").value = cfg.java_16_bin;
     $<HTMLInputElement>("daemon-java17").value = cfg.java_17_bin;
     $<HTMLInputElement>("daemon-java21").value = cfg.java_21_bin;
+    $<HTMLInputElement>("daemon-java25").value = cfg.java_25_bin;
     $<HTMLInputElement>("daemon-ftp-user").value = cfg.ftp_user;
 
     const hintEl = $("daemon-ram-hint");
@@ -312,6 +511,7 @@ export async function populateDaemonConfigForm(): Promise<void> {
 
     saveBtn.disabled = false;
     inputs.forEach((inp) => (inp.disabled = false));
+    void loadJavaRuntimes();
   } catch (e) {
     showToast(`Failed to load daemon config.toml: ${(e as Error).message}`, "error");
   }
@@ -392,6 +592,7 @@ export function wireSettingsEvents(): void {
   $("btn-cancel-settings").addEventListener("click", closeSettingsModal);
   $("btn-cancel-new-instance").addEventListener("click", closeSettingsModal);
   $("btn-cancel-daemon-cfg").addEventListener("click", closeSettingsModal);
+  $("btn-refresh-java-runtimes").addEventListener("click", () => void loadJavaRuntimes());
 
   // Create New Isolated Instance on Same Server PC
   $("new-instance-form").addEventListener("submit", async (e) => {
@@ -616,8 +817,10 @@ export function wireSettingsEvents(): void {
         data_dir: $<HTMLInputElement>("daemon-data-dir").value.trim(),
         backups_dir: $<HTMLInputElement>("daemon-backups-dir").value.trim(),
         java_8_bin: $<HTMLInputElement>("daemon-java8").value.trim(),
+        java_16_bin: $<HTMLInputElement>("daemon-java16").value.trim(),
         java_17_bin: $<HTMLInputElement>("daemon-java17").value.trim(),
         java_21_bin: $<HTMLInputElement>("daemon-java21").value.trim(),
+        java_25_bin: $<HTMLInputElement>("daemon-java25").value.trim(),
         ftp_user: $<HTMLInputElement>("daemon-ftp-user").value.trim(),
       });
       state.daemonConfig = updated;

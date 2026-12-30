@@ -114,8 +114,10 @@ export interface DaemonConfigResponse {
   data_dir: string;
   backups_dir: string;
   java_8_bin: string;
+  java_16_bin: string;
   java_17_bin: string;
   java_21_bin: string;
+  java_25_bin: string;
   ftp_user: string;
   auto_restart_enabled: boolean;
   auto_restart_interval_minutes: number;
@@ -128,13 +130,29 @@ export interface UpdateDaemonConfigRequest {
   data_dir: string;
   backups_dir: string;
   java_8_bin: string;
+  java_16_bin: string;
   java_17_bin: string;
   java_21_bin: string;
+  java_25_bin: string;
   ftp_user: string;
   auto_restart_enabled?: boolean;
   auto_restart_interval_minutes?: number;
   auto_restart_backup?: boolean;
   max_backups?: number;
+}
+
+export interface JavaRuntimeInfo {
+  major: number;
+  installed: boolean;
+  managed: boolean;
+  path: string;
+  version: string | null;
+  size_bytes: number | null;
+  in_use: boolean;
+}
+
+export interface JavaRuntimesResponse {
+  runtimes: JavaRuntimeInfo[];
 }
 
 export type WsEvent =
