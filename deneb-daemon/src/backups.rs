@@ -9,7 +9,7 @@ use std::io::{self, Read};
 use std::path::{Component, Path, PathBuf};
 use tar::{Archive, Builder, EntryType};
 
-pub const BACKUP_DIRS: &[&str] = &["mods", "world"];
+pub const BACKUP_DIRS: &[&str] = &["mods", "plugins", "world"];
 pub const BACKUP_FILES: &[&str] = &[
     "usercache.json",
     "ops.json",
@@ -370,7 +370,7 @@ pub fn enforce_retention_limit(backups_dir: &Path, max_backups: usize) -> Result
 }
 
 /// Creates a `.tar.gz` backup and its `.sha256` sidecar containing strictly:
-/// - directories: `mods/`, `world/`
+/// - directories: `mods/`, `plugins/`, `world/`
 /// - files: `usercache.json`, `ops.json`, `server.properties`, `whitelist.json`
 /// Missing optional items are skipped without error, and retention is enforced (up to `max_backups`).
 pub fn create_backup_sync(
@@ -757,10 +757,12 @@ mod tests {
         let data_dir = root.join("server");
         let backups_dir = root.join("backups");
         fs::create_dir_all(data_dir.join("mods")).unwrap();
+        fs::create_dir_all(data_dir.join("plugins")).unwrap();
         fs::create_dir_all(data_dir.join("world/region")).unwrap();
         fs::create_dir_all(data_dir.join("logs")).unwrap();
 
         fs::write(data_dir.join("mods/fabric-api.jar"), b"PKmod").unwrap();
+        fs::write(data_dir.join("plugins/essentials.jar"), b"PKplugin").unwrap();
         fs::write(data_dir.join("world/level.dat"), b"worlddata").unwrap();
         fs::write(data_dir.join("world/region/r.0.0.mca"), b"region").unwrap();
         fs::write(data_dir.join("server.properties"), b"motd=Deneb\n").unwrap();
@@ -799,6 +801,7 @@ mod tests {
             .collect();
 
         assert!(entries.contains("mods/fabric-api.jar"));
+        assert!(entries.contains("plugins/essentials.jar"));
         assert!(entries.contains("world/level.dat"));
         assert!(entries.contains("world/region/r.0.0.mca"));
         assert!(entries.contains("server.properties"));
@@ -818,9 +821,11 @@ mod tests {
         let data_dir = root.join("server");
         let backups_dir = root.join("backups");
         fs::create_dir_all(data_dir.join("mods")).unwrap();
+        fs::create_dir_all(data_dir.join("plugins")).unwrap();
         fs::create_dir_all(data_dir.join("world")).unwrap();
 
         fs::write(data_dir.join("mods/original.jar"), b"orig-mod").unwrap();
+        fs::write(data_dir.join("plugins/orig-plugin.jar"), b"orig-plugin").unwrap();
         fs::write(data_dir.join("world/level.dat"), b"orig-world").unwrap();
         fs::write(data_dir.join("server.properties"), b"motd=Original\n").unwrap();
         fs::write(data_dir.join("whitelist.json"), b"[{\"name\":\"Steve\"}]").unwrap();
@@ -828,6 +833,7 @@ mod tests {
         let created = create_backup_sync(&data_dir, &backups_dir, 2).unwrap();
 
         fs::write(data_dir.join("mods/extra.jar"), b"extra").unwrap();
+        fs::write(data_dir.join("plugins/extra-plugin.jar"), b"extra-plugin").unwrap();
         fs::write(data_dir.join("world/level.dat"), b"mutated").unwrap();
         fs::write(data_dir.join("server.properties"), b"motd=Mutated\n").unwrap();
         fs::write(data_dir.join("usercache.json"), b"[]").unwrap();
@@ -839,9 +845,14 @@ mod tests {
         assert!(is_restore_locked(&backups_dir));
 
         assert!(!data_dir.join("mods/extra.jar").exists());
+        assert!(!data_dir.join("plugins/extra-plugin.jar").exists());
         assert_eq!(
             fs::read(data_dir.join("mods/original.jar")).unwrap(),
             b"orig-mod"
+        );
+        assert_eq!(
+            fs::read(data_dir.join("plugins/orig-plugin.jar")).unwrap(),
+            b"orig-plugin"
         );
         assert_eq!(
             fs::read(data_dir.join("world/level.dat")).unwrap(),

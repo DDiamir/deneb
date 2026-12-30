@@ -15,7 +15,13 @@ import {
 import { loadFabricVersions, wireFabricEvents } from "./fabric";
 import { loadHistoryStore, recordHistory, renderHistory, wireHistoryEvents } from "./history";
 import { hydrateIcons } from "./icons";
-import { renderDatapacks, renderMods, renderProperties, wireModsAndPropertiesEvents } from "./mods";
+import {
+  renderDatapacks,
+  renderMods,
+  renderPlugins,
+  renderProperties,
+  wireModsAndPropertiesEvents,
+} from "./mods";
 import {
   renderConnectionBadge,
   renderMetrics,
@@ -60,18 +66,23 @@ function switchMainTab(target: string): void {
       state.players = p;
       renderPlayers();
     });
-  } else if (target === "mods-props" && state.client) {
+  } else if (target === "addons" && state.client) {
     void Promise.all([
       state.client.listMods(),
+      state.client.listPlugins().catch(() => []),
       state.client.listDatapacks().catch(() => ({ world_name: "world", datapacks: [] })),
-      state.client.getProperties(),
-    ]).then(([mods, dpRes, props]) => {
+    ]).then(([mods, plugins, dpRes]) => {
       state.mods = mods;
+      state.plugins = plugins;
       state.datapacksWorldName = dpRes.world_name;
       state.datapacks = dpRes.datapacks;
-      if (!state.propertiesDirty) state.properties = props;
       renderMods();
+      renderPlugins();
       renderDatapacks();
+    });
+  } else if (target === "config" && state.client) {
+    void state.client.getProperties().then((props) => {
+      if (!state.propertiesDirty) state.properties = props;
       renderProperties();
     });
   } else if (target === "fabric" && !state.fabricVersions && state.client) {
@@ -183,6 +194,7 @@ function resetServerRuntimeView(): void {
   state.consoleLines = [];
   state.players = { online: [], whitelist: [], ops: [] };
   state.mods = [];
+  state.plugins = [];
   state.datapacks = [];
   state.datapacksWorldName = "world";
   state.properties = [];
@@ -195,6 +207,7 @@ function resetServerRuntimeView(): void {
   renderConsoleFull({ resetScrollState: true });
   renderPlayers();
   renderMods();
+  renderPlugins();
   renderDatapacks();
   renderProperties();
 }
@@ -462,10 +475,11 @@ function handleWsEvent(ev: WsEvent): void {
 async function refreshAllAuxiliaryTabs(): Promise<void> {
   if (!state.client) return;
   try {
-    const [status, players, mods, dpRes, props, backupsRes] = await Promise.all([
+    const [status, players, mods, plugins, dpRes, props, backupsRes] = await Promise.all([
       state.client.getStatus(),
       state.client.getPlayers(),
       state.client.listMods(),
+      state.client.listPlugins().catch(() => []),
       state.client.listDatapacks().catch(() => ({ world_name: "world", datapacks: [] })),
       state.client.getProperties(),
       state.client.listBackups(),
@@ -493,6 +507,7 @@ async function refreshAllAuxiliaryTabs(): Promise<void> {
     state.backups = backupsRes.backups;
     state.players = players;
     state.mods = mods;
+    state.plugins = plugins;
     state.datapacksWorldName = dpRes.world_name;
     state.datapacks = dpRes.datapacks;
     state.properties = props;
@@ -500,6 +515,7 @@ async function refreshAllAuxiliaryTabs(): Promise<void> {
     renderStatusAndControls();
     renderPlayers();
     renderMods();
+    renderPlugins();
     renderDatapacks();
     renderProperties();
   } catch (e) {

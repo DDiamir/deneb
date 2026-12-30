@@ -185,9 +185,13 @@
             <span class="ui-icon" data-icon="tab-players" aria-hidden="true"></span>
             Players <span class="tab-pill" id="tab-players-count">0</span>
           </button>
-          <button class="tab-btn" data-tab="mods-props" role="tab">
+          <button class="tab-btn" data-tab="addons" role="tab">
             <span class="ui-icon" data-icon="tab-mods" aria-hidden="true"></span>
-            Mods &amp; Config
+            Addons
+          </button>
+          <button class="tab-btn" data-tab="config" role="tab">
+            <span class="ui-icon" data-icon="settings-gear" aria-hidden="true"></span>
+            Config
           </button>
           <button class="tab-btn" data-tab="fabric" role="tab">
             <span class="ui-icon" data-icon="tab-fabric" aria-hidden="true"></span>
@@ -474,152 +478,187 @@
             </div>
           </section>
 
-          <!-- TAB 3: MODS & SERVER.PROPERTIES -->
-          <section class="tab-panel" id="panel-mods-props">
-            <div class="subtabs-bar">
-              <div class="subtabs">
-                <button class="subtab-btn active" data-subtab="mods">Mods &amp; Datapacks</button>
-                <button class="subtab-btn" data-subtab="properties">server.properties</button>
+          <!-- TAB 3: ADDONS (MODS, PLUGINS & DATAPACKS — DISABLE ONLY) -->
+          <section class="tab-panel" id="panel-addons">
+            <div class="panel-header">
+              <div>
+                <h2>Addons</h2>
+                <p class="muted-text">Inspect and disable installed mods, plugins, and world datapacks</p>
               </div>
-              <button class="btn btn-ghost btn-sm" id="btn-reload-mods-props">Reload</button>
+              <button class="btn btn-secondary btn-sm" id="btn-reload-addons">Reload</button>
             </div>
 
-            <!-- Subtab: Mods & Datapacks -->
-            <div class="subpanel active" id="subpanel-mods">
-              <div class="mods-ftp-banner">
-                Manage or upload files for both Mods and Datapacks via Maintenance Mode (FTP). Datapacks can only be disabled from the UI.
-              </div>
-              <div class="mods-datapacks-layout">
-                <div class="mods-section">
-                  <div class="mods-section-header">
-                    <h3>Mods (.jar)</h3>
-                    <input
-                      type="text"
-                      id="mods-filter"
-                      class="input input-sm"
-                      placeholder="Search mod..."
-                    />
-                  </div>
-                  <div class="table-wrap">
-                    <table class="data-table">
-                      <thead>
-                        <tr>
-                          <th>Mod</th>
-                          <th class="text-right">Action</th>
-                        </tr>
-                      </thead>
-                      <tbody id="mods-table-body"></tbody>
-                    </table>
-                  </div>
-                </div>
+            <div class="mods-ftp-banner">
+              Manage, enable, upload, or delete files for Mods, Plugins, and Datapacks via Maintenance Mode (FTP). Only disabling is available from the UI.
+            </div>
 
-                <div class="mods-section">
-                  <div class="mods-section-header">
-                    <div class="mods-section-title">
-                      <h3>World Datapacks</h3>
-                      <span class="badge" id="datapacks-world-badge">world/datapacks</span>
-                    </div>
-                    <input
-                      type="text"
-                      id="datapacks-filter"
-                      class="input input-sm"
-                      placeholder="Search datapack..."
-                    />
+            <div class="addons-grid">
+              <div class="addons-section">
+                <div class="addons-section-head">
+                  <div class="addons-section-title-row">
+                    <h3>Mods</h3>
+                    <span class="badge">mods/</span>
                   </div>
-                  <div class="table-wrap">
-                    <table class="data-table">
-                      <thead>
-                        <tr>
-                          <th>Datapack</th>
-                          <th style="width: 96px">Type</th>
-                          <th class="text-right" style="width: 120px">Action</th>
-                        </tr>
-                      </thead>
-                      <tbody id="datapacks-table-body"></tbody>
-                    </table>
+                  <input
+                    type="text"
+                    id="mods-filter"
+                    class="input input-sm"
+                    placeholder="Search mod..."
+                  />
+                </div>
+                <div class="table-wrap">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        <th>Mod</th>
+                        <th class="text-right" style="width: 108px">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody id="mods-table-body"></tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div class="addons-section">
+                <div class="addons-section-head">
+                  <div class="addons-section-title-row">
+                    <h3>Plugins</h3>
+                    <span class="badge">plugins/</span>
                   </div>
+                  <input
+                    type="text"
+                    id="plugins-filter"
+                    class="input input-sm"
+                    placeholder="Search plugin..."
+                  />
+                </div>
+                <div class="table-wrap">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        <th>Plugin</th>
+                        <th class="text-right" style="width: 108px">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody id="plugins-table-body"></tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div class="addons-section">
+                <div class="addons-section-head">
+                  <div class="addons-section-title-row">
+                    <h3>Datapacks</h3>
+                    <span class="badge" id="datapacks-world-badge">world/datapacks</span>
+                  </div>
+                  <input
+                    type="text"
+                    id="datapacks-filter"
+                    class="input input-sm"
+                    placeholder="Search datapack..."
+                  />
+                </div>
+                <div class="table-wrap">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        <th>Datapack</th>
+                        <th style="width: 82px">Type</th>
+                        <th class="text-right" style="width: 108px">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody id="datapacks-table-body"></tbody>
+                  </table>
                 </div>
               </div>
             </div>
+          </section>
 
-            <!-- Subtab: server.properties -->
-            <div class="subpanel" id="subpanel-properties">
-              <div class="props-toolbar">
-                <input
-                  type="text"
-                  id="props-filter"
-                  class="input input-sm"
-                  placeholder="Filter property (e.g. difficulty, motd, max-players)..."
-                />
-                <div class="props-actions">
-                  <span class="muted-text" id="props-dirty-hint"></span>
-                  <button class="btn btn-secondary btn-sm" id="btn-reset-properties">Reset Defaults</button>
-                  <button class="btn btn-primary btn-sm" id="btn-save-properties">Save server.properties</button>
-                </div>
+          <!-- TAB 4: CONFIG (SERVER.PROPERTIES & MOTD BUILDER) -->
+          <section class="tab-panel" id="panel-config">
+            <div class="panel-header">
+              <div>
+                <h2>Server Configuration</h2>
+                <p class="muted-text">Edit <code>server.properties</code> (comments preserved) and preview the server MOTD</p>
               </div>
+              <button class="btn btn-secondary btn-sm" id="btn-reload-config">Reload</button>
+            </div>
 
-              <details class="card motd-card" id="motd-builder-details" open>
-                <summary class="motd-card-summary">MOTD Builder &amp; Preview</summary>
-                <div class="motd-card-body">
-                  <div class="motd-preview-box" id="motd-preview-box">
-                    <img src="/icon.png" alt="Server icon" class="motd-preview-icon" />
-                    <div class="motd-preview-body">
-                      <div class="motd-preview-meta">
-                        <span class="motd-preview-name" id="motd-preview-name">Minecraft Server</span>
-                        <span class="motd-preview-players" id="motd-preview-players">0/20</span>
-                      </div>
-                      <div class="motd-preview-lines" id="motd-preview"></div>
+            <div class="props-toolbar">
+              <input
+                type="text"
+                id="props-filter"
+                class="input input-sm"
+                placeholder="Filter property (e.g. difficulty, motd, max-players)..."
+              />
+              <div class="props-actions">
+                <span class="muted-text" id="props-dirty-hint"></span>
+                <button class="btn btn-secondary btn-sm" id="btn-reset-properties">Reset Defaults</button>
+                <button class="btn btn-primary btn-sm" id="btn-save-properties">Save server.properties</button>
+              </div>
+            </div>
+
+            <details class="card motd-card" id="motd-builder-details" open>
+              <summary class="motd-card-summary">MOTD Builder &amp; Preview</summary>
+              <div class="motd-card-body">
+                <div class="motd-preview-box" id="motd-preview-box">
+                  <img src="/icon.png" alt="Server icon" class="motd-preview-icon" />
+                  <div class="motd-preview-body">
+                    <div class="motd-preview-meta">
+                      <span class="motd-preview-name" id="motd-preview-name">Minecraft Server</span>
+                      <span class="motd-preview-players" id="motd-preview-players">0/20</span>
                     </div>
-                  </div>
-
-                  <div class="motd-toolbar">
-                    <div class="motd-toolbar-left">
-                      <div class="motd-color-palette" id="motd-color-palette" role="group" aria-label="MOTD colors"></div>
-                      <span class="motd-toolbar-divider" aria-hidden="true"></span>
-                      <div class="motd-format-toolbar" id="motd-format-toolbar" role="group" aria-label="MOTD formatting"></div>
-                    </div>
-                    <button type="button" class="btn btn-ghost btn-sm" id="btn-motd-clear-fmt">Strip Formatting</button>
-                  </div>
-
-                  <div class="motd-lines-stack">
-                    <label class="motd-line-row" for="motd-line-1">
-                      <span class="motd-line-label">Line 1</span>
-                      <input
-                        type="text"
-                        id="motd-line-1"
-                        class="input input-sm"
-                        placeholder="Line 1 (supports § or &amp; codes)"
-                      />
-                    </label>
-                    <label class="motd-line-row" for="motd-line-2">
-                      <span class="motd-line-label">Line 2</span>
-                      <input
-                        type="text"
-                        id="motd-line-2"
-                        class="input input-sm"
-                        placeholder="Line 2 (optional)"
-                      />
-                    </label>
-                  </div>
-
-                  <div class="motd-footer">
-                    <span class="muted-text motd-footer-hint">Applies after server restart.</span>
-                    <button type="button" class="btn btn-primary btn-sm" id="btn-save-motd">Save MOTD</button>
+                    <div class="motd-preview-lines" id="motd-preview"></div>
                   </div>
                 </div>
-              </details>
 
-              <div class="table-wrap">
-                <table class="data-table">
-                  <thead>
-                    <tr>
-                      <th style="width: 38%">Key</th>
-                      <th>Value</th>
-                    </tr>
-                  </thead>
-                  <tbody id="props-table-body"></tbody>
-                </table>
+                <div class="motd-toolbar">
+                  <div class="motd-toolbar-left">
+                    <div class="motd-color-palette" id="motd-color-palette" role="group" aria-label="MOTD colors"></div>
+                    <span class="motd-toolbar-divider" aria-hidden="true"></span>
+                    <div class="motd-format-toolbar" id="motd-format-toolbar" role="group" aria-label="MOTD formatting"></div>
+                  </div>
+                  <button type="button" class="btn btn-ghost btn-sm" id="btn-motd-clear-fmt">Strip Formatting</button>
+                </div>
+
+                <div class="motd-lines-stack">
+                  <label class="motd-line-row" for="motd-line-1">
+                    <span class="motd-line-label">Line 1</span>
+                    <input
+                      type="text"
+                      id="motd-line-1"
+                      class="input input-sm"
+                      placeholder="Line 1 (supports § or &amp; codes)"
+                    />
+                  </label>
+                  <label class="motd-line-row" for="motd-line-2">
+                    <span class="motd-line-label">Line 2</span>
+                    <input
+                      type="text"
+                      id="motd-line-2"
+                      class="input input-sm"
+                      placeholder="Line 2 (optional)"
+                    />
+                  </label>
+                </div>
+
+                <div class="motd-footer">
+                  <span class="muted-text motd-footer-hint">Applies after server restart.</span>
+                  <button type="button" class="btn btn-primary btn-sm" id="btn-save-motd">Save MOTD</button>
+                </div>
               </div>
+            </details>
+
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th style="width: 38%">Key</th>
+                    <th>Value</th>
+                  </tr>
+                </thead>
+                <tbody id="props-table-body"></tbody>
+              </table>
             </div>
           </section>
 
@@ -879,7 +918,7 @@
                   <option value="maintenance">Maintenance (FTP)</option>
                   <option value="backup">Backups</option>
                   <option value="instance">Instances &amp; Profiles</option>
-                  <option value="config">Config &amp; Mods</option>
+                  <option value="config">Config &amp; Addons</option>
                   <option value="players">Players</option>
                   <option value="fabric">Fabric</option>
                   <option value="console">Announcements &amp; World</option>
@@ -1138,7 +1177,7 @@
           </button>
         </div>
         <p class="muted-text">
-          Backups stored on the server (most recent first; adjust the maximum limit in Backup &amp; Auto-Restart). Includes only <code>mods/</code>, <code>world/</code>, <code>usercache.json</code>, <code>ops.json</code>, <code>server.properties</code>, and <code>whitelist.json</code>.
+          Backups stored on the server (most recent first; adjust the maximum limit in Backup &amp; Auto-Restart). Includes only <code>mods/</code>, <code>plugins/</code>, <code>world/</code>, <code>usercache.json</code>, <code>ops.json</code>, <code>server.properties</code>, and <code>whitelist.json</code>.
         </p>
         <div id="backups-modal-lock-note" class="alert-box hidden">
           Restore locked: you must start the server at least once before restoring another backup.

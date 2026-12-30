@@ -372,7 +372,7 @@ export function renderBackupsList(): void {
     btnRestore.onclick = async () => {
       const ok = await askConfirm(
         "Restore backup",
-        `This will replace the backed-up items on the server (mods/, world/, usercache.json, ops.json, server.properties, whitelist.json) with:\n\n${item.filename}\n\nAfter restoring, the "Restore Backup" button will remain locked until the server is started again.`,
+        `This will replace the backed-up items on the server (mods/, plugins/, world/, usercache.json, ops.json, server.properties, whitelist.json) with:\n\n${item.filename}\n\nAfter restoring, the "Restore Backup" button will remain locked until the server is started again.`,
         "Restore now",
         "warning",
       );

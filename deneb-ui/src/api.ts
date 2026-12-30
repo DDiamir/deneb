@@ -14,6 +14,7 @@ import type {
   JavaRuntimesResponse,
   ModItem,
   PlayersOverview,
+  PluginItem,
   PropertyEntry,
   ServerProfile,
   StatusResponse,
@@ -444,8 +445,20 @@ export class DaemonClient {
     return data.mods;
   }
 
-  toggleMod(filename: string): Promise<ModItem> {
-    return this.request("/api/mods/toggle", {
+  disableMod(filename: string): Promise<ModItem> {
+    return this.request("/api/mods/disable", {
+      method: "POST",
+      body: JSON.stringify({ filename }),
+    });
+  }
+
+  async listPlugins(): Promise<PluginItem[]> {
+    const data = await this.request<{ plugins: PluginItem[] }>("/api/plugins");
+    return data.plugins;
+  }
+
+  disablePlugin(filename: string): Promise<PluginItem> {
+    return this.request("/api/plugins/disable", {
       method: "POST",
       body: JSON.stringify({ filename }),
     });

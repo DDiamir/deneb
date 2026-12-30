@@ -41,25 +41,96 @@ export function renderMods(): void {
     const tdActions = document.createElement("td");
     tdActions.className = "text-right";
 
-    const btnToggle = document.createElement("button");
-    btnToggle.className = mod.enabled ? "btn btn-secondary btn-sm" : "btn btn-primary btn-sm";
-    btnToggle.textContent = mod.enabled ? "Disable" : "Enable";
-    btnToggle.onclick = async () => {
-      await runApiAction(async (c) => {
-        await c.toggleMod(mod.filename);
-        state.mods = await c.listMods();
-        renderMods();
-        showToast(`${mod.display_name} ${mod.enabled ? "disabled" : "enabled"}`, "success");
-        recordHistory(
-          "config",
-          mod.enabled ? "Disabled mod" : "Enabled mod",
-          mod.display_name,
-          "info",
+    if (mod.enabled) {
+      const btnDisable = document.createElement("button");
+      btnDisable.className = "btn btn-secondary btn-sm";
+      btnDisable.textContent = "Disable";
+      btnDisable.onclick = async () => {
+        const confirmed = await askConfirm(
+          "Disable Mod",
+          `Disable "${mod.display_name}" by renaming it to ${mod.filename}.disabled? Re-enabling requires Maintenance Mode (FTP).`,
+          "Disable",
+          "warning",
         );
-      });
-    };
+        if (!confirmed) return;
+        await runApiAction(async (c) => {
+          await c.disableMod(mod.filename);
+          state.mods = await c.listMods();
+          renderMods();
+          showToast(`Disabled mod ${mod.display_name}`, "success");
+          recordHistory("config", "Disabled mod", mod.display_name, "info");
+        });
+      };
+      tdActions.appendChild(btnDisable);
+    } else {
+      const disabledBadge = document.createElement("span");
+      disabledBadge.className = "badge addon-disabled-badge";
+      disabledBadge.textContent = "Disabled";
+      tdActions.appendChild(disabledBadge);
+    }
 
-    tdActions.appendChild(btnToggle);
+    tr.append(tdName, tdActions);
+    tbody.appendChild(tr);
+  }
+}
+
+export function renderPlugins(): void {
+  const tbody = $("plugins-table-body");
+  const filter = $<HTMLInputElement>("plugins-filter").value.trim().toLowerCase();
+  const filtered = state.plugins
+    .filter((p) => p.display_name.toLowerCase().includes(filter))
+    .sort((a, b) =>
+      a.display_name.localeCompare(b.display_name, undefined, { sensitivity: "base" }),
+    );
+
+  tbody.innerHTML = "";
+  if (filtered.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="2" class="empty-state">No plugins found in /plugins.</td></tr>`;
+    return;
+  }
+
+  for (const plugin of filtered) {
+    const tr = document.createElement("tr");
+
+    const tdName = document.createElement("td");
+    const codeEl = document.createElement("code");
+    codeEl.textContent = plugin.display_name;
+    if (!plugin.enabled) {
+      codeEl.className = "mod-name-disabled";
+    }
+    tdName.appendChild(codeEl);
+
+    const tdActions = document.createElement("td");
+    tdActions.className = "text-right";
+
+    if (plugin.enabled) {
+      const btnDisable = document.createElement("button");
+      btnDisable.className = "btn btn-secondary btn-sm";
+      btnDisable.textContent = "Disable";
+      btnDisable.onclick = async () => {
+        const confirmed = await askConfirm(
+          "Disable Plugin",
+          `Disable "${plugin.display_name}" by renaming it to ${plugin.filename}.disabled? Re-enabling requires Maintenance Mode (FTP).`,
+          "Disable",
+          "warning",
+        );
+        if (!confirmed) return;
+        await runApiAction(async (c) => {
+          await c.disablePlugin(plugin.filename);
+          state.plugins = await c.listPlugins();
+          renderPlugins();
+          showToast(`Disabled plugin ${plugin.display_name}`, "success");
+          recordHistory("config", "Disabled plugin", plugin.display_name, "info");
+        });
+      };
+      tdActions.appendChild(btnDisable);
+    } else {
+      const disabledBadge = document.createElement("span");
+      disabledBadge.className = "badge addon-disabled-badge";
+      disabledBadge.textContent = "Disabled";
+      tdActions.appendChild(disabledBadge);
+    }
+
     tr.append(tdName, tdActions);
     tbody.appendChild(tr);
   }
@@ -129,7 +200,7 @@ export function renderDatapacks(): void {
       tdActions.appendChild(btnDisable);
     } else {
       const disabledBadge = document.createElement("span");
-      disabledBadge.className = "badge datapack-disabled-badge";
+      disabledBadge.className = "badge addon-disabled-badge";
       disabledBadge.textContent = "Disabled";
       tdActions.appendChild(disabledBadge);
     }
@@ -221,20 +292,8 @@ function syncEncodedMotdIntoProperties(encoded: string): void {
 }
 
 export function wireModsAndPropertiesEvents(): void {
-  // Subtabs (Mods & Datapacks / Properties)
-  document.querySelectorAll<HTMLButtonElement>(".subtab-btn[data-subtab]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const sub = btn.dataset.subtab!;
-      document
-        .querySelectorAll(".subtab-btn[data-subtab]")
-        .forEach((b) => b.classList.remove("active"));
-      document.querySelectorAll(".subpanel").forEach((p) => p.classList.remove("active"));
-      btn.classList.add("active");
-      $(`subpanel-${sub}`).classList.add("active");
-    });
-  });
-
   $("mods-filter").addEventListener("input", renderMods);
+  $("plugins-filter").addEventListener("input", renderPlugins);
   $("datapacks-filter").addEventListener("input", renderDatapacks);
   $("props-filter").addEventListener("input", renderProperties);
 
@@ -304,22 +363,31 @@ export function wireModsAndPropertiesEvents(): void {
     }),
   );
 
-  $("btn-reload-mods-props").addEventListener("click", () =>
+  $("btn-reload-addons").addEventListener("click", () =>
     void runApiAction(async (c) => {
-      const [mods, dpRes, props] = await Promise.all([
+      const [mods, plugins, dpRes] = await Promise.all([
         c.listMods(),
+        c.listPlugins().catch(() => []),
         c.listDatapacks().catch(() => ({ world_name: "world", datapacks: [] })),
-        c.getProperties(),
       ]);
       state.mods = mods;
+      state.plugins = plugins;
       state.datapacksWorldName = dpRes.world_name;
       state.datapacks = dpRes.datapacks;
+      renderMods();
+      renderPlugins();
+      renderDatapacks();
+      showToast("Reloaded mods, plugins, and datapacks", "info");
+    }),
+  );
+
+  $("btn-reload-config").addEventListener("click", () =>
+    void runApiAction(async (c) => {
+      const props = await c.getProperties();
       state.properties = props;
       state.propertiesDirty = false;
-      renderMods();
-      renderDatapacks();
       renderProperties();
-      showToast("Reloaded mods, datapacks, and server.properties", "info");
+      showToast("Reloaded server.properties", "info");
     }),
   );
 }

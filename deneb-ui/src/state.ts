@@ -14,6 +14,7 @@ import type {
   MetricsSnapshot,
   ModItem,
   PlayersOverview,
+  PluginItem,
   PropertyEntry,
   ServerProfile,
   ServerStatus,
@@ -59,6 +60,7 @@ export interface AppState {
   historyIndex: number;
   players: PlayersOverview;
   mods: ModItem[];
+  plugins: PluginItem[];
   datapacks: DatapackItem[];
   datapacksWorldName: string;
   properties: PropertyEntry[];
@@ -122,6 +124,7 @@ export const state: AppState = {
   historyIndex: -1,
   players: { online: [], whitelist: [], ops: [] },
   mods: [],
+  plugins: [],
   datapacks: [],
   datapacksWorldName: "world",
   properties: [],

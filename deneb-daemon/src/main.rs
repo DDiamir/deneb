@@ -11,6 +11,7 @@ mod models;
 mod mods;
 mod monitor;
 mod players;
+mod plugins;
 mod properties;
 
 use crate::config::AppConfig;

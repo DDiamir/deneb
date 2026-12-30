@@ -167,6 +167,15 @@ pub struct JavaRuntimesResponse {
     pub runtimes: Vec<JavaRuntimeInfo>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PluginItem {
+    pub filename: String,
+    pub display_name: String,
+    pub enabled: bool,
+    pub size_bytes: u64,
+    pub modified_at: Option<DateTime<Utc>>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum WsEvent {

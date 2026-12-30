@@ -241,6 +241,14 @@ export interface ModItem {
   modified_at: string | null;
 }
 
+export interface PluginItem {
+  filename: string;
+  display_name: string;
+  enabled: boolean;
+  size_bytes: number;
+  modified_at: string | null;
+}
+
 export interface DatapackItem {
   name: string;
   display_name: string;

@@ -7,6 +7,7 @@ use crate::minecraft::{detect_fabric_jar, is_eula_accepted, ServerManager};
 use crate::models::{ServerStatus, UpdateDaemonConfigRequest, WsEvent};
 use crate::mods;
 use crate::players;
+use crate::plugins;
 use crate::properties::{self, PropertyEntry};
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Path as AxumPath, Query, Request, State};
@@ -55,6 +56,9 @@ pub fn build_router(state: AppState) -> Router {
         .route("/properties/reset", post(reset_properties))
         .route("/mods", get(list_mods))
         .route("/mods/toggle", post(toggle_mod))
+        .route("/mods/disable", post(disable_mod))
+        .route("/plugins", get(list_plugins))
+        .route("/plugins/disable", post(disable_plugin))
         .route("/datapacks", get(list_datapacks))
         .route("/datapacks/disable", post(disable_datapack))
         .route("/fabric/versions", get(get_fabric_versions))
@@ -501,6 +505,38 @@ struct ToggleModBody {
 async fn toggle_mod(State(state): State<AppState>, Json(body): Json<ToggleModBody>) -> Response {
     let data_dir = state.data_dir().await;
     match mods::toggle_mod(&data_dir, &body.filename) {
+        Ok(item) => Json(item).into_response(),
+        Err(e) => api_error(StatusCode::BAD_REQUEST, e),
+    }
+}
+
+async fn disable_mod(State(state): State<AppState>, Json(body): Json<ToggleModBody>) -> Response {
+    let data_dir = state.data_dir().await;
+    match mods::disable_mod(&data_dir, &body.filename) {
+        Ok(item) => Json(item).into_response(),
+        Err(e) => api_error(StatusCode::BAD_REQUEST, e),
+    }
+}
+
+async fn list_plugins(State(state): State<AppState>) -> Response {
+    let data_dir = state.data_dir().await;
+    match plugins::list_plugins(&data_dir) {
+        Ok(items) => Json(json!({ "plugins": items })).into_response(),
+        Err(e) => api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
+    }
+}
+
+#[derive(Deserialize)]
+struct DisablePluginBody {
+    filename: String,
+}
+
+async fn disable_plugin(
+    State(state): State<AppState>,
+    Json(body): Json<DisablePluginBody>,
+) -> Response {
+    let data_dir = state.data_dir().await;
+    match plugins::disable_plugin(&data_dir, &body.filename) {
         Ok(item) => Json(item).into_response(),
         Err(e) => api_error(StatusCode::BAD_REQUEST, e),
     }
